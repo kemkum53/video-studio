@@ -132,9 +132,7 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color
 /* ---------- editor layout ---------- */
 
 .editor {
-  display: grid; height: 100%; overflow: hidden;
-  grid-template-columns: 260px minmax(0, 1fr) 320px;
-  grid-template-rows: 44px minmax(0, 1fr) 330px;
+  position: relative; display: grid; height: 100%; overflow: hidden;
   grid-template-areas: "top top top" "left center right" "bottom bottom bottom";
 }
 .left { grid-area: left; border-right: 1px solid var(--line); min-height: 0; background: var(--bg-1); }
@@ -361,3 +359,41 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color
 .ov-out::after { right: -2px; border-left: none; }
 .inout-readout { font-family: Consolas, monospace; font-size: 11px; color: var(--fg-2); }
 .inout-readout b { color: var(--accent); font-family: "Segoe UI", sans-serif; margin-left: 6px; }
+
+/* ---------- splitters ---------- */
+
+.splitter { position: absolute; z-index: 20; }
+.splitter-x { width: 6px; cursor: col-resize; }
+.splitter-y { height: 6px; cursor: row-resize; }
+.splitter::after { content: ""; position: absolute; background: transparent; transition: background 0.12s; }
+.splitter-x::after { left: 2px; top: 0; bottom: 0; width: 2px; }
+.splitter-y::after { top: 2px; left: 0; right: 0; height: 2px; }
+.splitter:hover::after, body.resizing-x .splitter-x:active::after, body.resizing-y .splitter-y:active::after { background: var(--accent); }
+body.resizing-x, body.resizing-x * { cursor: col-resize !important; }
+body.resizing-y, body.resizing-y * { cursor: row-resize !important; }
+body.resizing-x video, body.resizing-y video { pointer-events: none; }
+
+/* ---------- mark tools ---------- */
+
+.mark-tools { display: flex; align-items: center; gap: 2px; }
+.tool {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 7px; border-radius: 5px;
+  border: 1px solid transparent; background: transparent; color: var(--fg-2); cursor: pointer; font-size: 12px;
+}
+.tool:hover:not(:disabled) { background: var(--bg-3); color: var(--fg); border-color: var(--line-2); }
+.tool:disabled { opacity: 0.35; cursor: default; }
+.tool kbd { font-family: Consolas, monospace; font-size: 10px; color: var(--fg-3); padding: 0 3px; border: 1px solid var(--line-2); border-radius: 3px; }
+.tool-sep { width: 1px; height: 16px; background: var(--line-2); margin: 0 6px; flex: none; }
+.zoom-value { min-width: 52px; }
+
+.icon-btn.sm { min-width: 24px; height: 24px; padding: 0 5px; font-size: 13px; }
+.icon-btn:disabled { opacity: 0.35; cursor: default; }
+.timeline-toolbar { gap: 6px; overflow: hidden; }
+.timeline-toolbar input[type="range"] { width: 120px; }
+
+/* Panels clip their own content so a short panel never spills into its neighbour. */
+.right > *, .left > *, .center-col > * { min-height: 0; }
+.right, .left, .bottom, .center-col { overflow: hidden; }
+.chat { overflow: hidden; }
+.chat-input { flex: none; }
+.panel-tabs button { white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 4px; }

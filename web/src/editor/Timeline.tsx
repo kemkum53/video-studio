@@ -1,11 +1,15 @@
 import {
+  useCallback,
   useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type Ref,
   type RefObject,
 } from "react";
 import type { Clip, EditItem, Scene, Timeline as TimelineData, Track, TrackKind } from "../../../shared/contract";
@@ -24,6 +28,12 @@ const STRIP_H = 54;
 const AUDIO_H = 46;
 const CAPTION_H = 30;
 const STRIP_STEPS = [0.25, 0.5, 1, 2, 4, 8, 16, 32];
+// Zoom steps: keys and toolbar buttons, wheel, and the fine variants of both.
+export const ZOOM_STEP = 1.5;
+export const ZOOM_STEP_FINE = 1.1;
+const WHEEL_STEP = 1.15;
+const WHEEL_STEP_FINE = 1.03;
+export const TRACK_SCALES = [0.6, 0.8, 1, 1.3, 1.7, 2.2];
 
 export const TRACK_LABEL: Record<TrackKind, string> = {
   video: "Video",
@@ -46,6 +56,17 @@ interface Props {
   edits: EditItem[];
   inOut: InOut;
   onContext: (x: number, y: number, target: ContextTarget) => void;
+  tools?: ReactNode;
+  trackScale: number;
+  onTrackScale: (scale: number) => void;
+  handleRef?: Ref<TimelineHandle>;
+}
+
+// Zoom actions the editor triggers from its keyboard shortcuts.
+export interface TimelineHandle {
+  zoomBy: (factor: number) => void;
+  fitAll: () => void;
+  fitRange: (start: number, end: number) => void;
 }
 
 export function sceneName(scene: Scene, index: number): string {
@@ -64,6 +85,10 @@ export function Timeline({
   edits,
   inOut,
   onContext,
+  tools,
+  trackScale,
+  onTrackScale,
+  handleRef,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -82,6 +107,69 @@ export function Timeline({
   // The zoom is read from a ref so a burst of events within one frame all count.
   const zoomRef = useRef(pxPerSec);
   zoomRef.current = pxPerSec;
+
+  // Set a new zoom keeping time `anchorT` at `anchorX` pixels from the left edge of the content view.
+  // The scroll position is applied in a layout effect, right after the wider or narrower content
+  // is in the DOM and before it is painted, so zoom and scroll land in the same frame.
+  const pendingAnchor = useRef<{ t: number; x: number } | null>(null);
+  const applyZoom = useCallback(
+    (next: number, anchorT: number, anchorX: number) => {
+      const z = clampZoom(next);
+      const unchanged = Math.abs(z - zoomRef.current) < 1e-9;
+      zoomRef.current = z;
+      if (unchanged) {
+        // At a zoom limit nothing re-renders, so scroll now instead of waiting for the layout effect.
+        if (scrollRef.current) scrollRef.current.scrollLeft = Math.max(0, anchorT * z - anchorX);
+        return;
+      }
+      pendingAnchor.current = { t: anchorT, x: anchorX };
+      onZoom(z);
+    },
+    [onZoom],
+  );
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const a = pendingAnchor.current;
+    if (!el || !a) return;
+    pendingAnchor.current = null;
+    el.scrollLeft = Math.max(0, a.t * pxPerSec - a.x);
+  }, [pxPerSec]);
+
+  const viewWidth = () => Math.max(100, (scrollRef.current?.clientWidth ?? 800) - HEADER_W);
+
+  const zoomBy = useCallback(
+    (factor: number) => {
+      const el = scrollRef.current;
+      if (!el) return;
+      const cur = zoomRef.current;
+      // Keep the playhead still when it is in view, otherwise the middle of the view.
+      let t = controller.frameToTime(controller.frame);
+      let x = t * cur - el.scrollLeft;
+      if (x < 0 || x > viewWidth()) {
+        x = viewWidth() / 2;
+        t = (el.scrollLeft + x) / cur;
+      }
+      applyZoom(cur * factor, t, x);
+    },
+    [applyZoom, controller],
+  );
+
+  const fitAll = useCallback(
+    () => applyZoom((viewWidth() - 32) / Math.max(0.5, data.duration), 0, 0),
+    [applyZoom, data.duration],
+  );
+
+  const fitRange = useCallback(
+    (start: number, end: number) => {
+      const len = Math.max(1 / data.format.fps, end - start);
+      const pad = 24;
+      applyZoom((viewWidth() - pad * 2) / len, start, pad);
+    },
+    [applyZoom, data.format.fps],
+  );
+
+  useImperativeHandle(handleRef, () => ({ zoomBy, fitAll, fitRange }), [zoomBy, fitAll, fitRange]);
+
   useEffect(() => {
     const body = bodyRef.current;
     const el = scrollRef.current;
@@ -94,12 +182,8 @@ export function Timeline({
         const cx = Math.max(0, e.clientX - rect.left - HEADER_W);
         const current = zoomRef.current;
         const t = (cx + el.scrollLeft) / current;
-        const next = clampZoom(current * (delta < 0 ? 1.15 : 1 / 1.15));
-        zoomRef.current = next;
-        onZoom(next);
-        requestAnimationFrame(() => {
-          el.scrollLeft = t * next - cx;
-        });
+        const step = e.shiftKey ? WHEEL_STEP_FINE : WHEEL_STEP;
+        applyZoom(current * (delta < 0 ? step : 1 / step), t, cx);
       } else if (e.shiftKey) {
         el.scrollTop += delta;
       } else {
@@ -108,7 +192,7 @@ export function Timeline({
     };
     body.addEventListener("wheel", onWheel, { passive: false });
     return () => body.removeEventListener("wheel", onWheel);
-  }, [onZoom]);
+  }, [applyZoom]);
 
   const scrubFrom = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -158,7 +242,7 @@ export function Timeline({
   rows.push({
     key: "scenes",
     label: data.sceneSource === "detected" ? "Sahneler · otomatik" : "Sahneler",
-    height: SCENE_H,
+    height: Math.round(SCENE_H * trackScale),
     render: () => (
       <SceneTrack
         scenes={data.scenes}
@@ -177,9 +261,16 @@ export function Timeline({
   rows.push({
     key: "strip",
     label: "Görüntü",
-    height: STRIP_H,
+    height: Math.round(STRIP_H * trackScale),
     render: () => (
-      <Filmstrip projectId={projectId} renderId={renderId} duration={data.duration} pxPerSec={pxPerSec} aspect={aspect} />
+      <Filmstrip
+        projectId={projectId}
+        renderId={renderId}
+        duration={data.duration}
+        pxPerSec={pxPerSec}
+        aspect={aspect}
+        height={Math.round(STRIP_H * trackScale)}
+      />
     ),
   });
   for (const track of packTracks(data.tracks)) {
@@ -187,13 +278,14 @@ export function Timeline({
     rows.push({
       key: track.id,
       label: TRACK_LABEL[track.kind],
-      height: isAudio ? AUDIO_H : CAPTION_H,
+      height: Math.round((isAudio ? AUDIO_H : CAPTION_H) * trackScale),
       render: () => (
         <ClipTrack
           track={track}
           projectId={projectId}
           pxPerSec={pxPerSec}
           isAudio={isAudio}
+          height={Math.round(AUDIO_H * trackScale)}
           selectedId={selection?.kind === "clip" ? selection.id : null}
           onSelect={(c) => onSelect({ kind: "clip", id: c.id })}
         />
@@ -204,7 +296,16 @@ export function Timeline({
   return (
     <div className="timeline">
       <div className="timeline-toolbar">
-        <span className="muted small">Yakınlaştırma</span>
+        {tools}
+        <div className="spacer" />
+        <InOutReadout inOut={inOut} fps={data.format.fps} />
+        <span className="tool-sep" />
+        <button className="icon-btn sm" title="Kanalları alçalt" disabled={trackScale <= TRACK_SCALES[0]}
+          onClick={() => onTrackScale(stepScale(trackScale, -1))}>▁</button>
+        <button className="icon-btn sm" title="Kanalları yükselt" disabled={trackScale >= TRACK_SCALES[TRACK_SCALES.length - 1]}
+          onClick={() => onTrackScale(stepScale(trackScale, 1))}>▆</button>
+        <span className="tool-sep" />
+        <button className="icon-btn sm" title="Uzaklaştır (-)" onClick={() => zoomBy(1 / ZOOM_STEP)}>−</button>
         <input
           type="range"
           min={Math.log(MIN_ZOOM)}
@@ -213,9 +314,12 @@ export function Timeline({
           value={Math.log(pxPerSec)}
           onChange={(e) => onZoom(Math.exp(Number(e.target.value)))}
         />
-        <span className="muted small">{Math.round(pxPerSec)} px/sn</span>
-        <div className="spacer" />
-        <InOutReadout inOut={inOut} fps={data.format.fps} />
+        <button className="icon-btn sm" title="Yakınlaştır (+)" onClick={() => zoomBy(ZOOM_STEP)}>+</button>
+        <button className="tool" title="Sığdır (Z)" onClick={fitAll}>
+          <span>Sığdır</span>
+          <kbd>Z</kbd>
+        </button>
+        <span className="muted small zoom-value">{Math.round(pxPerSec)} px/sn</span>
       </div>
       <div className="timeline-body" ref={bodyRef}>
         <div className="timeline-scroll" ref={scrollRef}>
@@ -350,6 +454,12 @@ export const MIN_ZOOM = 4;
 export const MAX_ZOOM = 600;
 export const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 
+export function stepScale(current: number, dir: 1 | -1): number {
+  const i = TRACK_SCALES.findIndex((s) => s >= current - 1e-6);
+  const idx = i === -1 ? TRACK_SCALES.length - 1 : i;
+  return TRACK_SCALES[Math.min(TRACK_SCALES.length - 1, Math.max(0, idx + dir))];
+}
+
 // ---------- ruler ----------
 
 const STEPS = [1 / 30, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120];
@@ -464,14 +574,16 @@ function Filmstrip({
   duration,
   pxPerSec,
   aspect,
+  height,
 }: {
   projectId: string;
   renderId: string | null;
   duration: number;
   pxPerSec: number;
   aspect: number;
+  height: number;
 }) {
-  const thumbW = Math.round((STRIP_H - 6) * aspect);
+  const thumbW = Math.round((height - 6) * aspect);
   const thumbs = useMemo(() => {
     // Steps come from a fixed ladder so zooming reuses frames already in the cache.
     const wanted = Math.max(thumbW / pxPerSec, duration / 160);
@@ -503,6 +615,7 @@ function ClipTrack({
   projectId,
   pxPerSec,
   isAudio,
+  height,
   selectedId,
   onSelect,
 }: {
@@ -510,6 +623,7 @@ function ClipTrack({
   projectId: string;
   pxPerSec: number;
   isAudio: boolean;
+  height: number;
   selectedId: string | null;
   onSelect: (c: Clip) => void;
 }) {
@@ -526,8 +640,8 @@ function ClipTrack({
             title={c.label}
             onClick={() => onSelect(c)}
           >
-            {isAudio && c.src && <Waveform projectId={projectId} clip={c} width={w} />}
-            {isAudio && c.gain && c.gain.length > 1 && <GainLine clip={c} width={w} />}
+            {isAudio && c.src && <Waveform projectId={projectId} clip={c} width={w} rowHeight={height} />}
+            {isAudio && c.gain && c.gain.length > 1 && <GainLine clip={c} width={w} rowHeight={height} />}
             <span className="clip-label">{c.label}</span>
           </button>
         );
@@ -558,10 +672,10 @@ function usePeaks(projectId: string, src: string | undefined): PeakData | null {
   return data;
 }
 
-function Waveform({ projectId, clip, width }: { projectId: string; clip: Clip; width: number }) {
+function Waveform({ projectId, clip, width, rowHeight }: { projectId: string; clip: Clip; width: number; rowHeight: number }) {
   const data = usePeaks(projectId, clip.src);
   const ref = useRef<HTMLCanvasElement>(null);
-  const h = AUDIO_H - 4;
+  const h = rowHeight - 4;
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas || !data) return;
@@ -588,11 +702,11 @@ function Waveform({ projectId, clip, width }: { projectId: string; clip: Clip; w
   return <canvas ref={ref} className="waveform" style={{ width: "100%", height: h }} />;
 }
 
-function GainLine({ clip, width }: { clip: Clip; width: number }) {
+function GainLine({ clip, width, rowHeight }: { clip: Clip; width: number; rowHeight: number }) {
   const len = clip.end - clip.start;
   const pts = clip.gain!;
   const max = Math.max(...pts.map((p) => p.v), 0.0001);
-  const h = AUDIO_H - 6;
+  const h = rowHeight - 6;
   const d = pts.map((p) => `${((p.t / len) * width).toFixed(1)},${(h - (p.v / max) * (h - 4) + 2).toFixed(1)}`).join(" ");
   return (
     <svg className="gainline" width={width} height={h} viewBox={`0 0 ${width} ${h}`} preserveAspectRatio="none">

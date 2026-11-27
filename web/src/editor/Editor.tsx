@@ -8,8 +8,11 @@ import { PlayerController } from "./controller";
 import { buildBrief, EDIT_LABEL, makeEdit } from "./edits";
 import { AssetsPanel, ChatPanel, EditsPanel, Inspector } from "./Panels";
 import { Player } from "./Player";
-import { clampZoom, sceneName, Timeline } from "./Timeline";
+import { clampZoom, sceneName, Timeline, ZOOM_STEP, ZOOM_STEP_FINE, type TimelineHandle } from "./Timeline";
 import { Transport } from "./Transport";
+import { MarkTools } from "./MarkTools";
+import { LIMITS, usePanelSizes, type PanelSizes } from "./layout";
+import { Splitter } from "../ui/Splitter";
 import type { ContextTarget, InOut, Selection } from "./types";
 
 const SAVE_DELAY = 400;
@@ -30,6 +33,11 @@ export function Editor({ projectId }: { projectId: string }) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [focusEditId, setFocusEditId] = useState<string | null>(null);
   const timelineHost = useRef<HTMLDivElement>(null);
+  const [sizes, setSizes, resetSize] = usePanelSizes();
+  const timelineApi = useRef<TimelineHandle>(null);
+  const [trackScale, setTrackScale] = useState<number>(() => Number(localStorage.getItem("studio.editor.trackScale")) || 1);
+  useEffect(() => localStorage.setItem("studio.editor.trackScale", String(trackScale)), [trackScale]);
+  const dragStart = useRef<PanelSizes>(sizes);
 
   // ---------- loading ----------
 
@@ -360,6 +368,24 @@ export function Editor({ projectId }: { projectId: string }) {
     [now, controller, fps, timeItems],
   );
 
+  // In/out range first, then the selected scene, mark or clip.
+  const rangeForFit = useCallback((): [number, number] | null => {
+    if (inOut.in !== null && inOut.out !== null) return [inOut.in, inOut.out];
+    if (selection?.kind === "scene") {
+      const s = scenes.find((x) => x.id === selection.id);
+      if (s) return [s.start, s.end];
+    }
+    if (selection?.kind === "edit") {
+      const ed = edits.find((x) => x.id === selection.id);
+      if (ed) return [ed.start, ed.end ?? ed.start + 2];
+    }
+    if (selection?.kind === "clip") {
+      const c = timeline?.tracks.flatMap((t) => t.clips).find((x) => x.id === selection.id);
+      if (c) return [c.start, c.end];
+    }
+    return null;
+  }, [inOut, selection, scenes, edits, timeline]);
+
   // ---------- keyboard ----------
 
   useEffect(() => {
@@ -368,6 +394,28 @@ export function Editor({ projectId }: { projectId: string }) {
       if (el instanceof Element && el.closest("input, textarea, select, [contenteditable]")) return;
       if (document.querySelector(".modal, .ctx")) return;
       if (e.ctrlKey || e.metaKey) return;
+
+      // Zoom, Premiere style. "+" and "-" are matched by the character typed, never by physical
+      // key: on Turkish Q the "-" key sits where US has "=". Alt makes the step fine.
+      const zoomIn = e.key === "+" || e.key === "=" || e.code === "NumpadAdd";
+      const zoomOut = e.key === "-" || e.key === "_" || e.code === "NumpadSubtract";
+      if (zoomIn || zoomOut) {
+        e.preventDefault();
+        const f = e.altKey ? ZOOM_STEP_FINE : ZOOM_STEP;
+        timelineApi.current?.zoomBy(zoomIn ? f : 1 / f);
+        return;
+      }
+      if (e.key === "\\" || e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (!e.shiftKey) {
+          timelineApi.current?.fitAll();
+          return;
+        }
+        const range = rangeForFit();
+        if (range) timelineApi.current?.fitRange(range[0], range[1]);
+        return;
+      }
+
       const step = Math.round(controller.fps);
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       switch (key) {
@@ -439,7 +487,7 @@ export function Editor({ projectId }: { projectId: string }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [controller, jumpScene, setIn, setOut, now, addPoint, addTrim, addNote, selection, deleteEdit, clearInOut]);
+  }, [controller, jumpScene, setIn, setOut, now, addPoint, addTrim, addNote, selection, deleteEdit, clearInOut, rangeForFit]);
 
   // ---------- render ----------
 
@@ -461,6 +509,10 @@ export function Editor({ projectId }: { projectId: string }) {
   return (
     <div
       className="editor"
+      style={{
+        gridTemplateColumns: `${sizes.left}px minmax(0, 1fr) ${sizes.right}px`,
+        gridTemplateRows: `44px minmax(0, 1fr) ${sizes.bottom}px`,
+      }}
       onContextMenu={(e) => {
         const el = e.target as Element;
         if (!el.closest("input, textarea")) e.preventDefault();
@@ -563,11 +615,54 @@ export function Editor({ projectId }: { projectId: string }) {
             edits={edits}
             inOut={inOut}
             onContext={openTimelineMenu}
+            handleRef={timelineApi}
+            trackScale={trackScale}
+            onTrackScale={setTrackScale}
+            tools={
+              <MarkTools
+                hasIn={inOut.in !== null || inOut.out !== null}
+                hasRange={hasRange}
+                canDelete={selection?.kind === "edit"}
+                onIn={() => setIn(now())}
+                onOut={() => setOut(now())}
+                onClear={clearInOut}
+                onMarker={() => addPoint("marker", now())}
+                onCut={() => addPoint("cut", now())}
+                onTrim={addTrim}
+                onNote={() => addNote(now())}
+                onDelete={() => selection?.kind === "edit" && deleteEdit(selection.id)}
+              />
+            }
           />
         ) : (
           <div className="muted pad">Zaman çizelgesi hazırlanıyor</div>
         )}
       </section>
+
+      <Splitter
+        axis="x"
+        label="Sol paneli boyutlandır"
+        style={{ left: sizes.left - 3, top: 44, bottom: sizes.bottom }}
+        onDragStart={() => (dragStart.current = sizes)}
+        onDrag={(d) => setSizes({ left: dragStart.current.left + d })}
+        onReset={() => resetSize("left")}
+      />
+      <Splitter
+        axis="x"
+        label="Sağ paneli boyutlandır"
+        style={{ right: sizes.right - 3, top: 44, bottom: sizes.bottom }}
+        onDragStart={() => (dragStart.current = sizes)}
+        onDrag={(d) => setSizes({ right: dragStart.current.right - d })}
+        onReset={() => resetSize("right")}
+      />
+      <Splitter
+        axis="y"
+        label="Zaman çizelgesini boyutlandır"
+        style={{ bottom: sizes.bottom - 3, left: 0, right: 0 }}
+        onDragStart={() => (dragStart.current = sizes)}
+        onDrag={(d) => setSizes({ bottom: dragStart.current.bottom - d })}
+        onReset={() => resetSize("bottom")}
+      />
 
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
     </div>
