@@ -1,0 +1,63 @@
+import { timecode } from "../format";
+import { useFrame, usePlaying } from "../playhead";
+import type { PlayerController } from "./controller";
+
+interface Props {
+  controller: PlayerController;
+  loop: boolean;
+  canLoop: boolean;
+  onToggleLoop: () => void;
+  onPrevScene: () => void;
+  onNextScene: () => void;
+}
+
+export function Transport({ controller, loop, canLoop, onToggleLoop, onPrevScene, onNextScene }: Props) {
+  const frame = useFrame(controller.store);
+  const playing = usePlaying(controller.store);
+  const fps = controller.fps;
+
+  return (
+    <div className="transport">
+      <div className="tc">
+        <span className="tc-main">{timecode(frame, fps)}</span>
+        <span className="tc-sub">
+          {frame + 1} / {controller.totalFrames}
+        </span>
+      </div>
+      <div className="transport-btns">
+        <button className="icon-btn" title="Önceki sahne (↑)" onClick={onPrevScene}>
+          ⏮
+        </button>
+        <button className="icon-btn" title="1 sn geri (Shift ←)" onClick={() => controller.step(-Math.round(fps))}>
+          «
+        </button>
+        <button className="icon-btn" title="1 kare geri (←)" onClick={() => controller.step(-1)}>
+          ‹
+        </button>
+        <button className="icon-btn play" title="Oynat / durdur (Boşluk)" onClick={() => controller.toggle()}>
+          {playing ? "❚❚" : "▶"}
+        </button>
+        <button className="icon-btn" title="1 kare ileri (→)" onClick={() => controller.step(1)}>
+          ›
+        </button>
+        <button className="icon-btn" title="1 sn ileri (Shift →)" onClick={() => controller.step(Math.round(fps))}>
+          »
+        </button>
+        <button className="icon-btn" title="Sonraki sahne (↓)" onClick={onNextScene}>
+          ⏭
+        </button>
+      </div>
+      <div className="transport-right">
+        <button
+          className={`chip ${loop ? "on" : ""}`}
+          disabled={!canLoop}
+          title="Seçili sahneyi döngüle"
+          onClick={onToggleLoop}
+        >
+          Sahne döngüsü
+        </button>
+        <span className="muted small">{fps} fps</span>
+      </div>
+    </div>
+  );
+}
