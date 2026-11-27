@@ -5,10 +5,12 @@ import type { PlayerController } from "./controller";
 interface Props {
   render: Render | null;
   controller: PlayerController;
+  onContext: (x: number, y: number) => void;
 }
 
-export function Player({ render, controller }: Props) {
+export function Player({ render, controller, onContext }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -25,19 +27,35 @@ export function Player({ render, controller }: Props) {
 
   useEffect(() => () => controller.attach(null), [controller]);
 
+  // Wheel over the picture steps frames; Shift steps a second.
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (delta === 0) return;
+      const step = e.shiftKey ? Math.round(controller.fps) : 1;
+      controller.step(delta > 0 ? step : -step);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [controller, render?.url]);
+
   if (!render) return <div className="player empty">Render yok</div>;
 
   return (
     <div className="player">
-      <div className="player-stage">
-        <video
-          ref={videoRef}
-          key={render.url}
-          src={render.url}
-          preload="auto"
-          playsInline
-          style={{ aspectRatio: `${render.format.width} / ${render.format.height}` }}
-        />
+      <div
+        className="player-stage"
+        ref={stageRef}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          onContext(e.clientX, e.clientY);
+        }}
+        onClick={() => controller.toggle()}
+      >
+        <video ref={videoRef} key={render.url} src={render.url} preload="auto" playsInline />
       </div>
     </div>
   );

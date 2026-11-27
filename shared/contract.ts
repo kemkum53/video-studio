@@ -103,3 +103,21 @@ export interface ProjectDetail {
   renders: Render[];
   assets: Asset[];
 }
+
+// ---------- edit notes ----------
+// Review marks the user places on the timeline. They are stored by the studio
+// (data/projects/<id>/edits.json), not in the project, and are handed to the
+// agent as a structured edit list.
+
+export type EditKind = "marker" | "cut" | "trim" | "note";
+
+export interface EditItem {
+  id: string;
+  kind: EditKind;
+  start: number; // seconds
+  end?: number; // seconds, exclusive; set for "trim" and range notes
+  note: string;
+  renderId: string | null; // render the mark was placed on
+  createdAt: string;
+  updatedAt: string;
+}

@@ -1,17 +1,29 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import type { Clip, Scene, Timeline as TimelineData, Track, TrackKind } from "../../../shared/contract";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import type { Clip, EditItem, Scene, Timeline as TimelineData, Track, TrackKind } from "../../../shared/contract";
 import { api, frameUrl } from "../api";
 import { timecode } from "../format";
 import { useFrame, usePlaying } from "../playhead";
 import type { PlayerController } from "./controller";
-import type { Selection } from "./types";
+import { EDIT_LABEL } from "./edits";
+import type { ContextTarget, InOut, Selection } from "./types";
 
 const HEADER_W = 132;
 const RULER_H = 26;
+const EDITS_H = 28;
 const SCENE_H = 64;
 const STRIP_H = 54;
 const AUDIO_H = 46;
 const CAPTION_H = 30;
+const STRIP_STEPS = [0.25, 0.5, 1, 2, 4, 8, 16, 32];
 
 export const TRACK_LABEL: Record<TrackKind, string> = {
   video: "Video",
@@ -31,49 +43,78 @@ interface Props {
   onSelect: (s: Selection) => void;
   pxPerSec: number;
   onZoom: (pxPerSec: number) => void;
+  edits: EditItem[];
+  inOut: InOut;
+  onContext: (x: number, y: number, target: ContextTarget) => void;
 }
 
 export function sceneName(scene: Scene, index: number): string {
-  return scene.label ? `${index + 1}  ${scene.label}` : `Sahne ${index + 1}`;
+  return scene.label ? `${index + 1} ${scene.label}` : `Sahne ${index + 1}`;
 }
 
-export function Timeline({ projectId, renderId, data, controller, selection, onSelect, pxPerSec, onZoom }: Props) {
+export function Timeline({
+  projectId,
+  renderId,
+  data,
+  controller,
+  selection,
+  onSelect,
+  pxPerSec,
+  onZoom,
+  edits,
+  inOut,
+  onContext,
+}: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const headersRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const width = Math.max(1, data.duration * pxPerSec);
   const aspect = data.format.width / data.format.height;
 
-  // Ctrl + wheel zooms around the cursor.
-  useEffect(() => {
+  const timeAt = (clientX: number): number => {
     const el = scrollRef.current;
-    if (!el) return;
+    if (!el) return 0;
+    // Track headers are sticky inside the same scroller, so content starts after them.
+    const x = clientX - el.getBoundingClientRect().left - HEADER_W + el.scrollLeft;
+    return Math.max(0, Math.min(data.duration, x / pxPerSec));
+  };
+
+  // Wheel: scroll through time. Shift: scroll the tracks. Ctrl or Alt: zoom at the cursor.
+  // The zoom is read from a ref so a burst of events within one frame all count.
+  const zoomRef = useRef(pxPerSec);
+  zoomRef.current = pxPerSec;
+  useEffect(() => {
+    const body = bodyRef.current;
+    const el = scrollRef.current;
+    if (!body || !el) return;
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return;
       e.preventDefault();
-      const rect = el.getBoundingClientRect();
-      const x = e.clientX - rect.left + el.scrollLeft;
-      const t = x / pxPerSec;
-      const next = clampZoom(pxPerSec * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
-      onZoom(next);
-      requestAnimationFrame(() => {
-        el.scrollLeft = t * next - (e.clientX - rect.left);
-      });
+      const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (e.ctrlKey || e.altKey) {
+        const rect = el.getBoundingClientRect();
+        const cx = Math.max(0, e.clientX - rect.left - HEADER_W);
+        const current = zoomRef.current;
+        const t = (cx + el.scrollLeft) / current;
+        const next = clampZoom(current * (delta < 0 ? 1.15 : 1 / 1.15));
+        zoomRef.current = next;
+        onZoom(next);
+        requestAnimationFrame(() => {
+          el.scrollLeft = t * next - cx;
+        });
+      } else if (e.shiftKey) {
+        el.scrollTop += delta;
+      } else {
+        el.scrollLeft += delta;
+      }
     };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [pxPerSec, onZoom]);
+    body.addEventListener("wheel", onWheel, { passive: false });
+    return () => body.removeEventListener("wheel", onWheel);
+  }, [onZoom]);
 
   const scrubFrom = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const seek = (clientX: number) => {
-      const x = clientX - rect.left + el.scrollLeft;
-      controller.seekTime(Math.max(0, Math.min(data.duration, x / pxPerSec)));
-    };
+    if (e.button !== 0) return;
     controller.pause();
-    seek(e.clientX);
-    const move = (ev: PointerEvent) => seek(ev.clientX);
+    controller.seekTime(timeAt(e.clientX));
+    const move = (ev: PointerEvent) => controller.seekTime(timeAt(ev.clientX));
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
@@ -82,7 +123,38 @@ export function Timeline({ projectId, renderId, data, controller, selection, onS
     window.addEventListener("pointerup", up);
   };
 
+  const onContextMenu = (e: ReactMouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const t = timeAt(e.clientX);
+    const el = e.target as Element;
+    const edit = el.closest<HTMLElement>("[data-edit-id]");
+    const scene = el.closest<HTMLElement>("[data-scene-id]");
+    const clip = el.closest<HTMLElement>("[data-clip-id]");
+    let target: ContextTarget = { type: "time", t };
+    if (edit) target = { type: "edit", t, editId: edit.dataset.editId! };
+    else if (scene) target = { type: "scene", t, sceneId: scene.dataset.sceneId! };
+    else if (clip) target = { type: "clip", t, clipId: clip.dataset.clipId! };
+    onContext(e.clientX, e.clientY, target);
+  };
+
   const rows: Array<{ key: string; label: string; height: number; render: () => ReactNode }> = [];
+  rows.push({
+    key: "edits",
+    label: "Düzenlemeler",
+    height: EDITS_H,
+    render: () => (
+      <EditTrack
+        edits={edits}
+        pxPerSec={pxPerSec}
+        selectedId={selection?.kind === "edit" ? selection.id : null}
+        onSelect={(ed) => {
+          onSelect({ kind: "edit", id: ed.id });
+          controller.pause();
+          controller.seekTime(ed.start);
+        }}
+      />
+    ),
+  });
   rows.push({
     key: "scenes",
     label: data.sceneSource === "detected" ? "Sahneler · otomatik" : "Sahneler",
@@ -142,24 +214,21 @@ export function Timeline({ projectId, renderId, data, controller, selection, onS
           onChange={(e) => onZoom(Math.exp(Number(e.target.value)))}
         />
         <span className="muted small">{Math.round(pxPerSec)} px/sn</span>
+        <div className="spacer" />
+        <InOutReadout inOut={inOut} fps={data.format.fps} />
       </div>
-      <div className="timeline-body">
-        <div className="track-headers" style={{ width: HEADER_W }} ref={headersRef}>
-          <div style={{ height: RULER_H }} />
-          {rows.map((r) => (
-            <div key={r.key} className="track-header" style={{ height: r.height }}>
-              {r.label}
-            </div>
-          ))}
-        </div>
-        <div
-          className="timeline-scroll"
-          ref={scrollRef}
-          onScroll={(e) => {
-            if (headersRef.current) headersRef.current.scrollTop = e.currentTarget.scrollTop;
-          }}
-        >
-          <div className="timeline-content" style={{ width }}>
+      <div className="timeline-body" ref={bodyRef}>
+        <div className="timeline-scroll" ref={scrollRef}>
+          <div className="timeline-grid" style={{ width: HEADER_W + width }}>
+          <div className="track-headers" style={{ width: HEADER_W }} onContextMenu={(e) => e.preventDefault()}>
+            <div className="header-corner" style={{ height: RULER_H }} />
+            {rows.map((r) => (
+              <div key={r.key} className="track-header" style={{ height: r.height }}>
+                {r.label}
+              </div>
+            ))}
+          </div>
+          <div className="timeline-content" style={{ width }} onContextMenu={onContextMenu}>
             <div className="ruler" style={{ height: RULER_H }} onPointerDown={scrubFrom}>
               <Ruler duration={data.duration} pxPerSec={pxPerSec} fps={data.format.fps} />
             </div>
@@ -168,11 +237,93 @@ export function Timeline({ projectId, renderId, data, controller, selection, onS
                 {r.render()}
               </div>
             ))}
+            <Overlay edits={edits} inOut={inOut} pxPerSec={pxPerSec} />
             <Playhead controller={controller} pxPerSec={pxPerSec} scrollRef={scrollRef} onPointerDown={scrubFrom} />
+          </div>
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+function InOutReadout({ inOut, fps }: { inOut: InOut; fps: number }) {
+  if (inOut.in === null && inOut.out === null) return null;
+  const frame = (t: number) => Math.floor(t * fps + 1e-3);
+  const f = (fr: number | null) => (fr === null ? "–" : timecode(fr, fps));
+  // The out point is stored as the end of its frame; show the last frame it includes.
+  const inFrame = inOut.in === null ? null : frame(inOut.in);
+  const outFrame = inOut.out === null ? null : frame(inOut.out) - 1;
+  const len = inFrame !== null && outFrame !== null ? outFrame - inFrame + 1 : null;
+  return (
+    <span className="inout-readout">
+      <b>G</b> {f(inFrame)} <b>Ç</b> {f(outFrame)}
+      {len !== null && <span className="muted"> · {len} kare</span>}
+    </span>
+  );
+}
+
+// Full-height layer: in/out band, trims and cuts drawn across every row.
+function Overlay({ edits, inOut, pxPerSec }: { edits: EditItem[]; inOut: InOut; pxPerSec: number }) {
+  return (
+    <div className="overlay">
+      {edits.map((e) =>
+        e.kind === "trim" && e.end !== undefined ? (
+          <div key={e.id} className="ov-trim" style={{ left: e.start * pxPerSec, width: (e.end - e.start) * pxPerSec }} />
+        ) : e.kind === "cut" ? (
+          <div key={e.id} className="ov-cut" style={{ left: e.start * pxPerSec }} />
+        ) : null,
+      )}
+      {inOut.in !== null && inOut.out !== null && (
+        <div className="ov-inout" style={{ left: inOut.in * pxPerSec, width: (inOut.out - inOut.in) * pxPerSec }} />
+      )}
+      {inOut.in !== null && <div className="ov-in" style={{ left: inOut.in * pxPerSec }} />}
+      {inOut.out !== null && <div className="ov-out" style={{ left: inOut.out * pxPerSec }} />}
+    </div>
+  );
+}
+
+function EditTrack({
+  edits,
+  pxPerSec,
+  selectedId,
+  onSelect,
+}: {
+  edits: EditItem[];
+  pxPerSec: number;
+  selectedId: string | null;
+  onSelect: (e: EditItem) => void;
+}) {
+  return (
+    <>
+      {edits.map((e) => {
+        const title = e.note ? `${EDIT_LABEL[e.kind]}: ${e.note}` : EDIT_LABEL[e.kind];
+        const cls = `${selectedId === e.id ? "selected" : ""} edit-${e.kind}`;
+        return e.end !== undefined ? (
+          <button
+            key={e.id}
+            data-edit-id={e.id}
+            className={`edit-range ${cls}`}
+            style={{ left: e.start * pxPerSec, width: Math.max(3, (e.end - e.start) * pxPerSec) }}
+            title={title}
+            onClick={() => onSelect(e)}
+          >
+            <span>{e.note || EDIT_LABEL[e.kind]}</span>
+          </button>
+        ) : (
+          <button
+            key={e.id}
+            data-edit-id={e.id}
+            className={`edit-pin ${cls}`}
+            style={{ left: e.start * pxPerSec }}
+            title={title}
+            onClick={() => onSelect(e)}
+          >
+            {e.kind === "cut" ? "✂" : ""}
+          </button>
+        );
+      })}
+    </>
   );
 }
 
@@ -253,7 +404,8 @@ function Playhead({
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || !playing) return;
-    if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - 40) el.scrollLeft = Math.max(0, x - 60);
+    const visible = el.clientWidth - HEADER_W;
+    if (x < el.scrollLeft || x > el.scrollLeft + visible - 40) el.scrollLeft = Math.max(0, x - 60);
   }, [x, playing, scrollRef]);
 
   return (
@@ -287,6 +439,7 @@ function SceneTrack({
         return (
           <button
             key={s.id}
+            data-scene-id={s.id}
             className={`scene-clip ${selectedId === s.id ? "selected" : ""}`}
             style={{ left: s.start * pxPerSec, width: w }}
             title={sceneName(s, i)}
@@ -320,9 +473,11 @@ function Filmstrip({
 }) {
   const thumbW = Math.round((STRIP_H - 6) * aspect);
   const thumbs = useMemo(() => {
-    const step = Math.max(thumbW / pxPerSec, duration / 160);
+    // Steps come from a fixed ladder so zooming reuses frames already in the cache.
+    const wanted = Math.max(thumbW / pxPerSec, duration / 160);
+    const step = STRIP_STEPS.find((s) => s >= wanted) ?? STRIP_STEPS[STRIP_STEPS.length - 1];
     const out: number[] = [];
-    for (let t = 0; t < duration; t += step) out.push(Math.round(t * 10) / 10);
+    for (let i = 0; i * step < duration; i++) out.push(Math.round(i * step * 100) / 100);
     return { step, times: out };
   }, [thumbW, pxPerSec, duration]);
   return (
@@ -365,6 +520,7 @@ function ClipTrack({
         return (
           <button
             key={c.id}
+            data-clip-id={c.id}
             className={`clip clip-${track.kind} ${selectedId === c.id ? "selected" : ""}`}
             style={{ left: c.start * pxPerSec, width: w }}
             title={c.label}

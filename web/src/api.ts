@@ -1,4 +1,4 @@
-import type { ProjectDetail, ProjectSummary, Timeline } from "../../shared/contract";
+import type { EditItem, ProjectDetail, ProjectSummary, Timeline } from "../../shared/contract";
 
 export class ApiError extends Error {
   constructor(
@@ -37,6 +37,13 @@ export const api = {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ path }),
+    }),
+  edits: (id: string) => request<EditItem[]>(`/api/projects/${id}/edits`),
+  saveEdits: (id: string, items: EditItem[]) =>
+    request<EditItem[]>(`/api/projects/${id}/edits`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ items }),
     }),
   peaks: (id: string, src: string) =>
     request<{ rate: number; duration: number; peaks: number[] }>(

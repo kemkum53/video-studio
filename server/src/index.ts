@@ -6,6 +6,7 @@ import { isFile, isInside } from "./fsutil.js";
 import { frame, peaks, probe } from "./media.js";
 import { detail, findRender, NotFound, requireEntry, summary, timeline } from "./projects.js";
 import { ImportError, importProject, listEntries } from "./registry.js";
+import { InvalidEdits, readEdits, writeEdits } from "./edits.js";
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" } });
 
@@ -15,6 +16,7 @@ await app.register(fastifyStatic, { root: DATA_DIR, serve: false });
 app.setErrorHandler((err, _req, reply) => {
   if (err instanceof NotFound) return reply.code(404).send({ error: "not_found", message: err.message });
   if (err instanceof ImportError) return reply.code(400).send({ error: err.code, message: err.message });
+  if (err instanceof InvalidEdits) return reply.code(400).send({ error: "invalid_edits", message: err.message });
   const status = (err as { statusCode?: number }).statusCode;
   if (status && status >= 400 && status < 500) {
     return reply.code(status).send({ error: "bad_request", message: (err as Error).message });
@@ -88,6 +90,17 @@ app.get<{ Params: { id: string }; Querystring: { src?: string } }>("/api/project
   }
   reply.header("Cache-Control", "public, max-age=86400");
   return peaks(abs);
+});
+
+app.get<{ Params: { id: string } }>("/api/projects/:id/edits", async (req) => {
+  await requireEntry(req.params.id);
+  return readEdits(req.params.id);
+});
+
+// Full replace: the UI owns the list and saves it whole (single local user).
+app.put<{ Params: { id: string }; Body: { items?: unknown } }>("/api/projects/:id/edits", async (req) => {
+  await requireEntry(req.params.id);
+  return writeEdits(req.params.id, req.body?.items);
 });
 
 await app.listen({ port: PORT, host: HOST });

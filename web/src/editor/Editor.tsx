@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ProjectDetail, Timeline as TimelineData } from "../../../shared/contract";
+import type { EditItem, EditKind, ProjectDetail, Timeline as TimelineData } from "../../../shared/contract";
 import { api } from "../api";
 import { navigate } from "../App";
-import { date } from "../format";
+import { date, timecode } from "../format";
+import { ContextMenu, type MenuItem, type MenuState } from "../ui/ContextMenu";
 import { PlayerController } from "./controller";
-import { AssetsPanel, ChatPanel, Inspector } from "./Panels";
+import { buildBrief, EDIT_LABEL, makeEdit } from "./edits";
+import { AssetsPanel, ChatPanel, EditsPanel, Inspector } from "./Panels";
 import { Player } from "./Player";
-import { clampZoom, Timeline } from "./Timeline";
+import { clampZoom, sceneName, Timeline } from "./Timeline";
 import { Transport } from "./Transport";
-import type { Selection } from "./types";
+import type { ContextTarget, InOut, Selection } from "./types";
+
+const SAVE_DELAY = 400;
 
 export function Editor({ projectId }: { projectId: string }) {
   const controller = useMemo(() => new PlayerController(), []);
@@ -19,7 +23,15 @@ export function Editor({ projectId }: { projectId: string }) {
   const [selection, setSelection] = useState<Selection>(null);
   const [pxPerSec, setPxPerSec] = useState<number | null>(null);
   const [loop, setLoop] = useState(false);
+  const [edits, setEdits] = useState<EditItem[]>([]);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [inOut, setInOut] = useState<InOut>({ in: null, out: null });
+  const [leftTab, setLeftTab] = useState<"assets" | "edits">("assets");
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [focusEditId, setFocusEditId] = useState<string | null>(null);
   const timelineHost = useRef<HTMLDivElement>(null);
+
+  // ---------- loading ----------
 
   useEffect(() => {
     api
@@ -40,7 +52,63 @@ export function Editor({ projectId }: { projectId: string }) {
       .catch((e: Error) => setError(e.message));
   }, [projectId, renderId, detail]);
 
+  // ---------- edits: load, then save shortly after every change ----------
+
+  const editsLoaded = useRef(false);
+  const saveTimer = useRef<number | null>(null);
+  const latestEdits = useRef<EditItem[]>([]);
+
+  useEffect(() => {
+    api
+      .edits(projectId)
+      .then((list) => {
+        latestEdits.current = list;
+        setEdits(list);
+        editsLoaded.current = true;
+      })
+      .catch((e: Error) => setSaveError(e.message));
+  }, [projectId]);
+
+  const flushSave = useCallback(() => {
+    if (saveTimer.current !== null) {
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    api
+      .saveEdits(projectId, latestEdits.current)
+      .then(() => setSaveError(null))
+      .catch((e: Error) => setSaveError(e.message));
+  }, [projectId]);
+
+  const updateEdits = useCallback(
+    (fn: (list: EditItem[]) => EditItem[]) => {
+      setEdits((prev) => {
+        const next = fn(prev).sort((a, b) => a.start - b.start);
+        latestEdits.current = next;
+        if (editsLoaded.current) {
+          if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+          saveTimer.current = window.setTimeout(flushSave, SAVE_DELAY);
+        }
+        return next;
+      });
+    },
+    [flushSave],
+  );
+
+  // Do not lose a pending save when leaving the editor.
+  useEffect(
+    () => () => {
+      if (saveTimer.current !== null) flushSave();
+    },
+    [flushSave],
+  );
+
+  // ---------- derived ----------
+
   const render = detail?.renders.find((r) => r.id === renderId) ?? null;
+  const fps = timeline?.format.fps ?? 30;
+  const scenes = timeline?.scenes ?? [];
+  const selectedScene = selection?.kind === "scene" ? scenes.find((s) => s.id === selection.id) : undefined;
 
   useEffect(() => {
     if (timeline) controller.configure(timeline.format.fps, timeline.duration);
@@ -53,9 +121,6 @@ export function Editor({ projectId }: { projectId: string }) {
     setPxPerSec(clampZoom(w / Math.max(1, timeline.duration)));
   }, [timeline, pxPerSec]);
 
-  const scenes = timeline?.scenes ?? [];
-  const selectedScene = selection?.kind === "scene" ? scenes.find((s) => s.id === selection.id) : undefined;
-
   // Scene loop: wrap back to the scene start when playback passes its end.
   useEffect(() => {
     if (!loop || !selectedScene) return;
@@ -65,41 +130,261 @@ export function Editor({ projectId }: { projectId: string }) {
     });
   }, [loop, selectedScene, controller]);
 
+  // ---------- actions ----------
+
+  // All marks snap to frame boundaries. An out point includes its frame.
+  const frameStart = useCallback((t: number) => Math.floor(t * fps + 1e-3) / fps, [fps]);
+  const frameEnd = useCallback((t: number) => (Math.floor(t * fps + 1e-3) + 1) / fps, [fps]);
+  const now = useCallback(() => controller.frameToTime(controller.frame), [controller]);
+
+  const setIn = useCallback(
+    (t: number) => {
+      const v = frameStart(t);
+      setInOut((io) => ({ in: v, out: io.out !== null && io.out <= v ? null : io.out }));
+    },
+    [frameStart],
+  );
+  const setOut = useCallback(
+    (t: number) => {
+      const v = frameEnd(t);
+      setInOut((io) => ({ in: io.in !== null && io.in >= v ? null : io.in, out: v }));
+    },
+    [frameEnd],
+  );
+  const setRange = useCallback(
+    (start: number, end: number) => setInOut({ in: frameStart(start), out: frameStart(end) }),
+    [frameStart],
+  );
+  const clearInOut = useCallback(() => setInOut({ in: null, out: null }), []);
+  const hasRange = inOut.in !== null && inOut.out !== null;
+
+  const addEdit = useCallback(
+    (kind: EditKind, start: number, end?: number) => {
+      const e = makeEdit(kind, start, end, renderId);
+      updateEdits((list) => [...list, e]);
+      setSelection({ kind: "edit", id: e.id });
+      setFocusEditId(e.id);
+      setLeftTab("edits");
+    },
+    [renderId, updateEdits],
+  );
+
+  const addPoint = useCallback((kind: "marker" | "cut", t: number) => addEdit(kind, frameStart(t)), [addEdit, frameStart]);
+
+  const addTrim = useCallback(() => {
+    if (inOut.in === null || inOut.out === null) return;
+    addEdit("trim", inOut.in, inOut.out);
+    clearInOut();
+  }, [inOut, addEdit, clearInOut]);
+
+  const addNote = useCallback(
+    (t: number) => {
+      if (inOut.in !== null && inOut.out !== null) {
+        addEdit("note", inOut.in, inOut.out);
+        clearInOut();
+      } else {
+        addEdit("note", frameStart(t));
+      }
+    },
+    [inOut, addEdit, clearInOut, frameStart],
+  );
+
+  const deleteEdit = useCallback(
+    (id: string) => {
+      updateEdits((list) => list.filter((e) => e.id !== id));
+      setSelection((s) => (s?.kind === "edit" && s.id === id ? null : s));
+    },
+    [updateEdits],
+  );
+
+  const setEditNote = useCallback(
+    (id: string, note: string) =>
+      updateEdits((list) => list.map((e) => (e.id === id ? { ...e, note, updatedAt: new Date().toISOString() } : e))),
+    [updateEdits],
+  );
+
+  const copyBrief = useCallback(async () => {
+    if (!detail) return false;
+    try {
+      await navigator.clipboard.writeText(buildBrief({ project: detail.project, render, fps, scenes, edits }));
+      return true;
+    } catch {
+      return false;
+    }
+  }, [detail, render, fps, scenes, edits]);
+
+  const copyTimecode = useCallback(
+    (t: number) => {
+      const f = Math.floor(t * fps + 1e-3);
+      void navigator.clipboard.writeText(`${timecode(f, fps)} (kare ${f})`).catch(() => undefined);
+    },
+    [fps],
+  );
+
   const jumpScene = useCallback(
     (dir: 1 | -1) => {
       if (!scenes.length) return;
-      const t = controller.frameToTime(controller.frame);
+      const t = now();
       const idx =
-        dir > 0 ? scenes.findIndex((s) => s.start > t + 1e-3) : findLastIndex(scenes, (s) => s.start < t - 1 / controller.fps);
+        dir > 0 ? scenes.findIndex((s) => s.start > t + 1e-3) : findLastIndex(scenes, (s) => s.start < t - 1 / fps);
       const target = scenes[idx === -1 ? (dir > 0 ? scenes.length - 1 : 0) : idx];
       controller.pause();
       controller.seekTime(target.start);
       setSelection({ kind: "scene", id: target.id });
     },
-    [scenes, controller],
+    [scenes, controller, now, fps],
   );
+
+  // ---------- context menus ----------
+
+  const timeItems = useCallback(
+    (t: number): MenuItem[] => [
+      { label: "Buraya git", onSelect: () => controller.seekTime(t) },
+      { separator: true },
+      { label: "Giriş noktası", shortcut: "I", onSelect: () => setIn(t) },
+      { label: "Çıkış noktası", shortcut: "O", onSelect: () => setOut(t) },
+      { label: "Giriş ve çıkışı temizle", disabled: inOut.in === null && inOut.out === null, onSelect: clearInOut },
+      { separator: true },
+      { label: "İşaret ekle", shortcut: "M", onSelect: () => addPoint("marker", t) },
+      { label: "Kesme işareti", shortcut: "C", onSelect: () => addPoint("cut", t) },
+      { label: "Aralığı kırp", shortcut: "X", disabled: !hasRange, onSelect: addTrim },
+      { label: hasRange ? "Aralığa not ekle" : "Not ekle", shortcut: "N", onSelect: () => addNote(t) },
+      { separator: true },
+      { label: "Zaman kodunu kopyala", onSelect: () => copyTimecode(t) },
+    ],
+    [controller, setIn, setOut, inOut, clearInOut, addPoint, hasRange, addTrim, addNote, copyTimecode],
+  );
+
+  const openTimelineMenu = useCallback(
+    (x: number, y: number, target: ContextTarget) => {
+      if (target.type === "edit") {
+        const e = edits.find((x) => x.id === target.editId);
+        if (!e) return;
+        setMenu({
+          x,
+          y,
+          title: EDIT_LABEL[e.kind],
+          items: [
+            {
+              label: "Düzenlemeye git",
+              onSelect: () => {
+                controller.seekTime(e.start);
+                setSelection({ kind: "edit", id: e.id });
+              },
+            },
+            {
+              label: "Notu düzenle",
+              onSelect: () => {
+                setSelection({ kind: "edit", id: e.id });
+                setFocusEditId(e.id);
+              },
+            },
+            ...(e.end !== undefined
+              ? [{ label: "Giriş ve çıkış yap", onSelect: () => setInOut({ in: e.start, out: e.end! }) } as MenuItem]
+              : []),
+            { separator: true },
+            { label: "Sil", shortcut: "Del", danger: true, onSelect: () => deleteEdit(e.id) },
+          ],
+        });
+        return;
+      }
+      if (target.type === "scene") {
+        const index = scenes.findIndex((s) => s.id === target.sceneId);
+        const s = scenes[index];
+        if (!s) return;
+        setMenu({
+          x,
+          y,
+          title: sceneName(s, index),
+          items: [
+            {
+              label: "Sahneyi seç",
+              onSelect: () => {
+                setSelection({ kind: "scene", id: s.id });
+                controller.seekTime(s.start);
+              },
+            },
+            { label: "Sahneyi giriş ve çıkış yap", onSelect: () => setRange(s.start, s.end) },
+            {
+              label: "Sahneyi döngüle",
+              onSelect: () => {
+                setSelection({ kind: "scene", id: s.id });
+                controller.seekTime(s.start);
+                setLoop(true);
+                controller.play();
+              },
+            },
+            { label: "Sahneye not ekle", onSelect: () => addEdit("note", frameStart(s.start), frameStart(s.end)) },
+            { separator: true },
+            ...timeItems(target.t),
+          ],
+        });
+        return;
+      }
+      if (target.type === "clip") {
+        const clip = timeline?.tracks.flatMap((t) => t.clips).find((c) => c.id === target.clipId);
+        if (!clip) return;
+        setMenu({
+          x,
+          y,
+          title: clip.label,
+          items: [
+            { label: "Klibi seç", onSelect: () => setSelection({ kind: "clip", id: clip.id }) },
+            { label: "Klibi giriş ve çıkış yap", onSelect: () => setRange(clip.start, clip.end) },
+            { label: "Klibe not ekle", onSelect: () => addEdit("note", frameStart(clip.start), frameStart(clip.end)) },
+            { separator: true },
+            ...timeItems(target.t),
+          ],
+        });
+        return;
+      }
+      setMenu({ x, y, title: timecode(Math.floor(target.t * fps + 1e-3), fps), items: timeItems(target.t) });
+    },
+    [edits, scenes, timeline, fps, controller, deleteEdit, setRange, addEdit, frameStart, timeItems],
+  );
+
+  const openPlayerMenu = useCallback(
+    (x: number, y: number) => {
+      const t = now();
+      setMenu({
+        x,
+        y,
+        title: timecode(controller.frame, fps),
+        items: [
+          { label: controller.paused ? "Oynat" : "Durdur", shortcut: "Boşluk", onSelect: () => controller.toggle() },
+          { separator: true },
+          ...timeItems(t).slice(2),
+        ],
+      });
+    },
+    [now, controller, fps, timeItems],
+  );
+
+  // ---------- keyboard ----------
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target;
       if (el instanceof Element && el.closest("input, textarea, select, [contenteditable]")) return;
-      if (document.querySelector(".modal")) return;
-      const fps = Math.round(controller.fps);
-      switch (e.key) {
+      if (document.querySelector(".modal, .ctx")) return;
+      if (e.ctrlKey || e.metaKey) return;
+      const step = Math.round(controller.fps);
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      switch (key) {
         case " ":
-        case "k":
-        case "K":
           e.preventDefault();
-          if (e.key === " ") controller.toggle();
-          else controller.pause();
+          controller.toggle();
+          break;
+        case "k":
+          controller.pause();
           break;
         case "ArrowLeft":
           e.preventDefault();
-          controller.step(e.shiftKey ? -fps : -1);
+          controller.step(e.shiftKey ? -step : -1);
           break;
         case "ArrowRight":
           e.preventDefault();
-          controller.step(e.shiftKey ? fps : 1);
+          controller.step(e.shiftKey ? step : 1);
           break;
         case "ArrowUp":
           e.preventDefault();
@@ -118,21 +403,45 @@ export function Editor({ projectId }: { projectId: string }) {
           controller.seekFrame(controller.totalFrames - 1);
           break;
         case "j":
-        case "J":
-          controller.step(-fps);
+          controller.step(-step);
           break;
         case "l":
-        case "L":
           controller.play(controller.paused ? 1 : Math.min(4, controller.rate * 2));
           break;
+        case "i":
+          setIn(now());
+          break;
+        case "o":
+          setOut(now());
+          break;
+        case "m":
+          addPoint("marker", now());
+          break;
+        case "c":
+          addPoint("cut", now());
+          break;
+        case "x":
+          addTrim();
+          break;
+        case "n":
+          e.preventDefault(); // keep the "n" out of the note box that opens
+          addNote(now());
+          break;
+        case "Delete":
+        case "Backspace":
+          if (selection?.kind === "edit") deleteEdit(selection.id);
+          break;
         case "Escape":
-          setSelection(null);
+          if (selection) setSelection(null);
+          else clearInOut();
           break;
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [controller, jumpScene]);
+  }, [controller, jumpScene, setIn, setOut, now, addPoint, addTrim, addNote, selection, deleteEdit, clearInOut]);
+
+  // ---------- render ----------
 
   if (error) {
     return (
@@ -150,13 +459,20 @@ export function Editor({ projectId }: { projectId: string }) {
   if (!detail) return <div className="page center muted">Yükleniyor</div>;
 
   return (
-    <div className="editor">
+    <div
+      className="editor"
+      onContextMenu={(e) => {
+        const el = e.target as Element;
+        if (!el.closest("input, textarea")) e.preventDefault();
+      }}
+    >
       <header className="topbar">
         <button className="btn ghost" onClick={() => navigate("#/")}>
           ← Projeler
         </button>
         <div className="title">{detail.project.name}</div>
         <span className="badge engine static">{detail.project.engineLabel}</span>
+        {saveError && <span className="error-text small">Kaydedilemedi: {saveError}</span>}
         <div className="spacer" />
         {detail.renders.length > 0 && (
           <label className="version-select">
@@ -173,11 +489,36 @@ export function Editor({ projectId }: { projectId: string }) {
       </header>
 
       <aside className="left">
-        <AssetsPanel assets={detail.assets} selection={selection} onSelect={setSelection} />
+        <div className="panel">
+          <div className="panel-tabs">
+            <button className={leftTab === "assets" ? "on" : ""} onClick={() => setLeftTab("assets")}>
+              Varlıklar
+            </button>
+            <button className={leftTab === "edits" ? "on" : ""} onClick={() => setLeftTab("edits")}>
+              Düzenlemeler {edits.length > 0 && <span className="count">{edits.length}</span>}
+            </button>
+          </div>
+          {leftTab === "assets" ? (
+            <AssetsPanel assets={detail.assets} selection={selection} onSelect={setSelection} />
+          ) : (
+            <EditsPanel
+              edits={edits}
+              fps={fps}
+              scenes={scenes}
+              selection={selection}
+              onSelect={(e) => {
+                setSelection({ kind: "edit", id: e.id });
+                controller.pause();
+                controller.seekTime(e.start);
+              }}
+              onCopy={copyBrief}
+            />
+          )}
+        </div>
       </aside>
 
       <section className="center-col">
-        <Player render={render} controller={controller} />
+        <Player render={render} controller={controller} onContext={openPlayerMenu} />
         <Transport
           controller={controller}
           loop={loop}
@@ -192,10 +533,20 @@ export function Editor({ projectId }: { projectId: string }) {
         <div className="panel">
           <div className="panel-head">Özellikler</div>
           <div className="panel-scroll">
-            <Inspector detail={detail} render={render} timeline={timeline} selection={selection} controller={controller} />
+            <Inspector
+              detail={detail}
+              render={render}
+              timeline={timeline}
+              selection={selection}
+              controller={controller}
+              edits={edits}
+              onEditNote={setEditNote}
+              onDeleteEdit={deleteEdit}
+              focusEditId={focusEditId}
+            />
           </div>
         </div>
-        <ChatPanel />
+        <ChatPanel pending={edits.length} />
       </aside>
 
       <section className="bottom" ref={timelineHost}>
@@ -209,11 +560,16 @@ export function Editor({ projectId }: { projectId: string }) {
             onSelect={setSelection}
             pxPerSec={pxPerSec}
             onZoom={(z) => setPxPerSec(clampZoom(z))}
+            edits={edits}
+            inOut={inOut}
+            onContext={openTimelineMenu}
           />
         ) : (
           <div className="muted pad">Zaman çizelgesi hazırlanıyor</div>
         )}
       </section>
+
+      {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
     </div>
   );
 }
