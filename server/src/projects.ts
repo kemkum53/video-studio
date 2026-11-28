@@ -4,17 +4,21 @@ import path from "node:path";
 import type {
   Asset,
   AssetKind,
+  Clip,
+  ClipKind,
   ProjectDetail,
   ProjectSummary,
   Render,
   Scene,
   Timeline,
+  Track,
+  TrackKind,
   VideoFormat,
 } from "../../shared/contract.js";
 import { OVERRIDES_DIR } from "./config.js";
 import { engineById } from "./engines/index.js";
 import type { EngineAdapter, RenderFile } from "./engines/types.js";
-import { isFile } from "./fsutil.js";
+import { isFile, toPosix } from "./fsutil.js";
 import { detectCuts, probe } from "./media.js";
 import { getEntry, type RegistryEntry } from "./registry.js";
 
@@ -140,12 +144,19 @@ interface ManifestScene {
 
 // Studio-side override first (lets us annotate imported projects without writing
 // into them), then a scenes.json the project itself carries.
-async function readSceneManifest(entry: RegistryEntry): Promise<Scene[] | null> {
-  const candidates = [path.join(OVERRIDES_DIR, entry.id, "scenes.json"), path.join(entry.path, "scenes.json")];
-  for (const file of candidates) {
-    if (!(await isFile(file))) continue;
-    const raw = JSON.parse(await fs.readFile(file, "utf8")) as ManifestScene[] | { scenes: ManifestScene[] };
-    const list = Array.isArray(raw) ? raw : raw.scenes;
+// A render sidecar sits between the two: it is more specific than the project file.
+async function readScenesFile(file: string): Promise<ManifestScene[] | null> {
+  if (!(await isFile(file))) return null;
+  const raw = JSON.parse(await fs.readFile(file, "utf8")) as ManifestScene[] | { scenes: ManifestScene[] };
+  return Array.isArray(raw) ? raw : raw.scenes;
+}
+
+async function readSceneManifest(entry: RegistryEntry, fromRender?: ManifestScene[]): Promise<Scene[] | null> {
+  const list =
+    (await readScenesFile(path.join(OVERRIDES_DIR, entry.id, "scenes.json"))) ??
+    fromRender ??
+    (await readScenesFile(path.join(entry.path, "scenes.json")));
+  if (list) {
     return list.map((s, i) => ({
       id: s.id ?? `s${i + 1}`,
       label: s.label ?? "",
@@ -156,6 +167,57 @@ async function readSceneManifest(entry: RegistryEntry): Promise<Scene[] | null> 
     }));
   }
   return null;
+}
+
+// ---------- render sidecar ----------
+
+// A render may carry <name>.timeline.json next to it, written by the project at render
+// time. It describes that exact render, so it wins over what the engine reads from
+// the current source files.
+interface Sidecar {
+  scenes?: ManifestScene[];
+  tracks?: Track[];
+}
+
+const TRACK_KINDS = new Set<TrackKind>(["video", "image", "voice", "music", "audio", "caption"]);
+const CLIP_KINDS = new Set<ClipKind>(["audio", "video", "image", "text"]);
+
+async function readSidecar(renderPath: string): Promise<Sidecar | null> {
+  const file = renderPath.replace(/(-share)?.mp4$/i, ".timeline.json");
+  if (file === renderPath || !(await isFile(file))) return null;
+  let raw: Sidecar;
+  try {
+    raw = JSON.parse(await fs.readFile(file, "utf8")) as Sidecar;
+  } catch {
+    return null;
+  }
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const tracks: Track[] = [];
+  for (const [ti, t] of (Array.isArray(raw.tracks) ? raw.tracks : []).entries()) {
+    if (!t || !TRACK_KINDS.has(t.kind) || !Array.isArray(t.clips)) continue;
+    const clips: Clip[] = [];
+    for (const [ci, c] of t.clips.entries()) {
+      const start = num(c?.start);
+      const end = num(c?.end);
+      if (start === null || end === null || end < start || !CLIP_KINDS.has(c.kind)) continue;
+      clips.push({
+        id: String(c.id ?? `${ti}-${ci}`),
+        label: String(c.label ?? ""),
+        kind: c.kind,
+        start,
+        end,
+        src: typeof c.src === "string" && !path.isAbsolute(c.src) && !c.src.includes("..") ? toPosix(c.src) : undefined,
+        mediaStart: num(c.mediaStart) ?? undefined,
+        volume: num(c.volume) ?? undefined,
+        text: typeof c.text === "string" ? c.text : undefined,
+      });
+    }
+    tracks.push({ id: String(t.id ?? `t${ti}`), label: String(t.label ?? ""), kind: t.kind, clips });
+  }
+  const scenes = Array.isArray(raw.scenes)
+    ? raw.scenes.filter((s) => num(s?.start) !== null && num(s?.end) !== null && s.end > s.start)
+    : undefined;
+  return { tracks, scenes: scenes?.length ? scenes : undefined };
 }
 
 // Detected scenes shorter than this are merged into their neighbour.
@@ -190,13 +252,16 @@ export async function timeline(id: string, renderId?: string): Promise<Timeline>
   };
   const duration = info?.duration ?? data.duration ?? 0;
 
+  const sidecar = render ? await readSidecar(render.absPath) : null;
+  if (sidecar?.tracks?.length) data.tracks = sidecar.tracks;
+
   for (const track of data.tracks) {
     for (const clip of track.clips) {
       if (clip.src) clip.url = fileUrl(entry.id, clip.src);
     }
   }
 
-  let scenes = await readSceneManifest(entry);
+  let scenes = await readSceneManifest(entry, sidecar?.scenes);
   let sceneSource: Timeline["sceneSource"] = scenes ? "manifest" : "none";
   if (!scenes && render) {
     scenes = scenesFromCuts(await detectCuts(render.absPath, CUT_THRESHOLD), duration);

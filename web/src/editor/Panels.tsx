@@ -251,8 +251,9 @@ export function Inspector({
     if (track && c) {
       return (
         <div className="inspector">
-          <div className="insp-title">{c.label}</div>
-          <Row k="Kanal" v={TRACK_LABEL[track.kind]} />
+          <div className="insp-title">{c.text ? `${TRACK_LABEL[track.kind]} · ${c.label}` : c.label}</div>
+          {!c.text && <Row k="Kanal" v={TRACK_LABEL[track.kind]} />}
+          {c.text && <div className="insp-notes">{c.text}</div>}
           <Row k="Başlangıç" v={timecode(frameOf(c.start), fps)} />
           <Row k="Bitiş" v={timecode(frameOf(c.end), fps)} />
           <Row k="Süre" v={seconds(c.end - c.start, 2)} />

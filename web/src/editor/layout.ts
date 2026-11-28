@@ -7,12 +7,14 @@ export interface PanelSizes {
   bottom: number;
 }
 
-export const DEFAULT_SIZES: PanelSizes = { left: 260, right: 320, bottom: 330 };
+export const DEFAULT_SIZES: PanelSizes = { left: 280, right: 420, bottom: 330 };
+// Earlier defaults; a stored value equal to one of these was never chosen by hand.
+const OLD_DEFAULTS: Partial<PanelSizes> = { left: 260, right: 320 };
 const KEY = "studio.editor.panels";
 
 export const LIMITS = {
   left: { min: 180, max: 520 },
-  right: { min: 240, max: 600 },
+  right: { min: 300, max: 720 },
   bottom: { min: 160 },
   centerMinWidth: 320,
   centerMinHeight: 180,
@@ -23,8 +25,8 @@ function load(): PanelSizes {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<PanelSizes> | null;
     if (!raw) return DEFAULT_SIZES;
     return {
-      left: Number(raw.left) || DEFAULT_SIZES.left,
-      right: Number(raw.right) || DEFAULT_SIZES.right,
+      left: (raw.left !== OLD_DEFAULTS.left && Number(raw.left)) || DEFAULT_SIZES.left,
+      right: (raw.right !== OLD_DEFAULTS.right && Number(raw.right)) || DEFAULT_SIZES.right,
       bottom: Number(raw.bottom) || DEFAULT_SIZES.bottom,
     };
   } catch {

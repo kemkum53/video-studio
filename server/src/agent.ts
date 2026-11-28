@@ -123,6 +123,8 @@ function systemAppend(entry: RegistryEntry, engineLabel: string): string {
     "Change the project source to carry out the request. When the change affects the picture or sound,",
     "render a new version next to the existing ones, using the next version number and the same file name",
     "pattern, so the studio lists it. Never overwrite or delete existing renders.",
+    "After each render, if package.json has a \"timeline\" script, run it for the new file",
+    "(npm run timeline -- <Composition> <render.mp4>) so the studio shows its voice lines and scenes.",
     "Only change files inside the project folder.",
     "Reply to the user in Turkish, briefly: what you changed, what you rendered, and anything you could not do.",
   ].join("\n");

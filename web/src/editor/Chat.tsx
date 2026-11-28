@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { ChatEvent, ChatItem, ChatState } from "../../../shared/contract";
 import { api, ApiError } from "../api";
 import { providerErrorText } from "../providerErrors";
+import { Markdown } from "../ui/Markdown";
 
 interface Props {
   projectId: string;
@@ -63,6 +64,7 @@ export function ChatPanel(props: Props) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
   const turnEnd = useRef(onTurnEnd);
   turnEnd.current = onTurnEnd;
@@ -78,6 +80,14 @@ export function ChatPanel(props: Props) {
     return () => es.close();
   }, [projectId]);
 
+  // Grow the input with its text, up to a limit.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(200, el.scrollHeight)}px`;
+  }, [text]);
+
   // Follow new output unless the user scrolled up to read.
   useLayoutEffect(() => {
     const el = logRef.current;
@@ -85,6 +95,7 @@ export function ChatPanel(props: Props) {
   }, [state]);
 
   const running = state?.running ?? false;
+  const turns = useMemo(() => groupTurns(state?.items ?? []), [state]);
   const provider = state?.provider ?? null;
   const canSend = Boolean(provider) && !running && (text.trim().length > 0 || (attach && pendingEdits > 0));
 
@@ -163,16 +174,16 @@ export function ChatPanel(props: Props) {
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}
       >
-        {state?.items.map((item) => (
-          <ChatRow
-            key={item.id}
-            item={item}
+        {turns.map((t, i) => (
+          <TurnView
+            key={t.key}
+            turn={t}
+            live={running && i === turns.length - 1}
             running={running}
             onOpenRender={onOpenRender}
             onRestore={(snapshot) => setConfirm({ kind: "restore", snapshot })}
           />
         ))}
-        {running && <div className="chat-working">Çalışıyor</div>}
       </div>
 
       {confirm && (
@@ -196,12 +207,14 @@ export function ChatPanel(props: Props) {
       <div className="chat-input">
         {error && <div className="error-text small">{error}</div>}
         {notice && <div className="muted small">{notice}</div>}
+        <div className="composer">
         <textarea
+          ref={inputRef}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
-          placeholder={provider ? "Mesaj" : "Önce ayarlardan sağlayıcı ekle"}
-          rows={3}
+          placeholder={provider ? "Claude'a yaz" : "Önce ayarlardan sağlayıcı ekle"}
+          rows={2}
           disabled={!provider}
         />
         <div className="chat-actions">
@@ -211,72 +224,162 @@ export function ChatPanel(props: Props) {
             </button>
           )}
           <div className="spacer" />
-          <button className="btn primary" disabled={!canSend} onClick={() => void sendNow()}>
+          <button className="btn primary sm" disabled={!canSend} onClick={() => void sendNow()}>
             Gönder
           </button>
+        </div>
         </div>
       </div>
     </div>
   );
 }
 
-function ChatRow({
-  item,
+type UserItem = Extract<ChatItem, { kind: "user" }>;
+type AssistantItem = Extract<ChatItem, { kind: "assistant" }>;
+type ResultItem = Extract<ChatItem, { kind: "result" }>;
+type ErrorItem = Extract<ChatItem, { kind: "error" }>;
+type StepItem = Extract<ChatItem, { kind: "assistant" | "tool" }>;
+
+interface Turn {
+  key: string;
+  user: UserItem | null;
+  steps: StepItem[];
+  answer: AssistantItem | null;
+  errors: ErrorItem[];
+  result: ResultItem | null;
+}
+
+// One turn per user message. Once the turn ends, the last assistant text is the answer and
+// everything before it (interim notes and tool calls) folds into the steps.
+function groupTurns(items: ChatItem[]): Turn[] {
+  const turns: Turn[] = [];
+  let cur: Turn | null = null;
+  for (const item of items) {
+    if (item.kind === "user" || !cur) {
+      cur = { key: item.id, user: null, steps: [], answer: null, errors: [], result: null };
+      turns.push(cur);
+      if (item.kind === "user") {
+        cur.user = item;
+        continue;
+      }
+    }
+    if (item.kind === "result") cur.result = item;
+    else if (item.kind === "error") cur.errors.push(item);
+    else if (item.kind === "assistant" || item.kind === "tool") cur.steps.push(item);
+  }
+  for (const t of turns) {
+    // While a turn runs, only text written after the last tool call is the answer so far.
+    const i = t.result
+      ? t.steps.findLastIndex((s) => s.kind === "assistant" && s.text.trim() !== "")
+      : t.steps.length - 1;
+    if (i >= 0 && t.steps[i].kind === "assistant") {
+      t.answer = t.steps[i] as AssistantItem;
+      t.steps.splice(i, 1);
+    }
+  }
+  return turns;
+}
+
+function statusText(r: ResultItem | null): string {
+  if (!r) return "Çalışıyor";
+  if (r.ok) return "Bitti";
+  if (r.message === "stopped") return "Durduruldu";
+  return `Tamamlanamadı (${providerErrorText(r.message)})`;
+}
+
+function TurnView({
+  turn,
+  live,
   running,
   onOpenRender,
   onRestore,
 }: {
-  item: ChatItem;
+  turn: Turn;
+  live: boolean;
   running: boolean;
   onOpenRender: (id: string) => void;
   onRestore: (snapshot: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  switch (item.kind) {
-    case "user":
-      return (
+  const [briefOpen, setBriefOpen] = useState(false);
+  const [stepsOpen, setStepsOpen] = useState<boolean | null>(null);
+  const { user, steps, answer, errors, result } = turn;
+  const tools = steps.filter((s) => s.kind === "tool").length;
+  const open = stepsOpen ?? live;
+  const hasStatus = live || result !== null;
+
+  return (
+    <div className="turn">
+      {user && (
         <div className="msg user">
-          {item.text && <div className="msg-text">{item.text}</div>}
-          <div className="msg-foot">
-            {item.brief && (
-              <button className="link-btn" onClick={() => setOpen((v) => !v)}>
-                {open ? "Düzenleme listesini gizle" : "Düzenleme listesi eklendi"}
-              </button>
-            )}
-            {item.snapshot && (
-              <button className="link-btn" disabled={running} onClick={() => onRestore(item.snapshot!)}>
-                Bu mesajdan önceki hale dön
-              </button>
-            )}
-          </div>
-          {open && item.brief && <pre className="msg-brief">{item.brief}</pre>}
+          {user.text && <div className="msg-text">{user.text}</div>}
+          {user.brief && !user.text && <div className="msg-text">Düzenleme listesi</div>}
+          {briefOpen && user.brief && <pre className="msg-brief">{user.brief}</pre>}
+          {(user.brief || user.snapshot) && (
+            <div className="msg-foot">
+              {user.brief && (
+                <button className="link-btn" onClick={() => setBriefOpen((v) => !v)}>
+                  {briefOpen ? "Listeyi gizle" : "Düzenleme listesi"}
+                </button>
+              )}
+              {user.snapshot && (
+                <button className="link-btn" disabled={running} onClick={() => onRestore(user.snapshot!)}>
+                  Önceki hale dön
+                </button>
+              )}
+            </div>
+          )}
         </div>
-      );
-    case "assistant":
-      return item.text ? <div className="msg assistant msg-text">{item.text}</div> : null;
-    case "tool":
-      return (
-        <div className={`msg tool${item.error ? " error" : ""}`}>
-          <span className="tool-name">{TOOL_LABEL[item.name] ?? item.name}</span>
-          {item.detail && <code>{item.detail}</code>}
+      )}
+
+      {hasStatus && (
+        <div className={`turn-status${result && !result.ok ? " error" : ""}${live ? " live" : ""}`}>
+          <button className="turn-toggle" disabled={steps.length === 0} onClick={() => setStepsOpen(!open)}>
+            {steps.length > 0 && <span className={`caret${open ? " open" : ""}`}>›</span>}
+            <span>{statusText(result)}</span>
+            {result && <span className="muted">· {secondsText(result.durationMs)}</span>}
+            {tools > 0 && <span className="muted">· {tools} adım</span>}
+          </button>
         </div>
-      );
-    case "result":
-      return (
-        <div className={`msg result${item.ok ? "" : " error"}`}>
-          <span>
-            {item.ok ? "Bitti" : item.message === "stopped" ? "Durduruldu" : `Tamamlanamadı (${providerErrorText(item.message)})`} ·{" "}
-            {secondsText(item.durationMs)}
-            {item.turns > 0 && ` · ${item.turns} adım`}
-          </span>
-          {item.newRenders?.map((id) => (
-            <button key={id} className="chip on" onClick={() => onOpenRender(id)}>
-              Yeni sürüm {id}
+      )}
+
+      {open && steps.length > 0 && (
+        <div className="steps">
+          {steps.map((s) =>
+            s.kind === "tool" ? (
+              <div key={s.id} className={`step tool${s.error ? " error" : ""}`}>
+                <span className="tool-name">{TOOL_LABEL[s.name] ?? s.name}</span>
+                {s.detail && <code>{s.detail}</code>}
+              </div>
+            ) : s.text.trim() ? (
+              <div key={s.id} className="step note">
+                {s.text}
+              </div>
+            ) : null,
+          )}
+        </div>
+      )}
+
+      {errors.map((e) => (
+        <div key={e.id} className="msg error-box">
+          {providerErrorText(e.message)}
+        </div>
+      ))}
+
+      {answer && (
+        <div className="msg assistant">
+          <Markdown text={answer.text} />
+        </div>
+      )}
+
+      {result?.newRenders && result.newRenders.length > 0 && (
+        <div className="turn-renders">
+          {result.newRenders.map((id) => (
+            <button key={id} className="render-chip" onClick={() => onOpenRender(id)}>
+              <span className="muted small">Yeni sürüm</span> {id}
             </button>
           ))}
         </div>
-      );
-    case "error":
-      return <div className="msg result error">Hata: {providerErrorText(item.message)}</div>;
-  }
+      )}
+    </div>
+  );
 }

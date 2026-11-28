@@ -644,12 +644,20 @@ function ClipTrack({
             data-clip-id={c.id}
             className={`clip clip-${track.kind} ${selectedId === c.id ? "selected" : ""}`}
             style={{ left: c.start * pxPerSec, width: w }}
-            title={c.label}
+            title={c.text ? `${c.label} · ${c.text}` : c.label}
             onClick={() => onSelect(c)}
           >
             {isAudio && c.src && <Waveform projectId={projectId} clip={c} width={w} rowHeight={height} />}
             {isAudio && c.gain && c.gain.length > 1 && <GainLine clip={c} width={w} rowHeight={height} />}
-            <span className="clip-label">{c.label}</span>
+            <span className="clip-label">
+              {c.text ? (
+                <>
+                  <b>{c.label}</b> {c.text}
+                </>
+              ) : (
+                c.label
+              )}
+            </span>
           </button>
         );
       })}

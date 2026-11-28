@@ -61,6 +61,7 @@ export interface Clip {
   mediaStart?: number; // offset into the source media
   volume?: number;
   gain?: GainPoint[];
+  text?: string; // spoken or shown words, e.g. a voice-over line
 }
 
 export type TrackKind = "video" | "image" | "voice" | "music" | "audio" | "caption";

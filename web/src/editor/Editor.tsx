@@ -634,6 +634,29 @@ export function Editor({ projectId }: { projectId: string }) {
             />
           )}
         </div>
+        {selection && (
+          <div className="insp-box">
+            <div className="insp-box-head">
+              <span>Özellikler</span>
+              <button className="icon-btn sm" aria-label="Kapat" title="Kapat (Esc)" onClick={() => setSelection(null)}>
+                ×
+              </button>
+            </div>
+            <div className="panel-scroll">
+              <Inspector
+                detail={detail}
+                render={render}
+                timeline={timeline}
+                selection={selection}
+                controller={controller}
+                edits={edits}
+                onEditNote={setEditNote}
+                onDeleteEdit={deleteEdit}
+                focusEditId={focusEditId}
+              />
+            </div>
+          </div>
+        )}
       </aside>
 
       <section className="center-col">
@@ -652,22 +675,6 @@ export function Editor({ projectId }: { projectId: string }) {
       </section>
 
       <aside className="right">
-        <div className="panel">
-          <div className="panel-head">Özellikler</div>
-          <div className="panel-scroll">
-            <Inspector
-              detail={detail}
-              render={render}
-              timeline={timeline}
-              selection={selection}
-              controller={controller}
-              edits={edits}
-              onEditNote={setEditNote}
-              onDeleteEdit={deleteEdit}
-              focusEditId={focusEditId}
-            />
-          </div>
-        </div>
         <ChatPanel
           projectId={projectId}
           pendingEdits={edits.length}
