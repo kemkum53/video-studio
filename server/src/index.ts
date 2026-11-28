@@ -4,7 +4,7 @@ import fastifyStatic from "@fastify/static";
 import { DATA_DIR, HOST, PORT } from "./config.js";
 import { isFile, isInside } from "./fsutil.js";
 import { frame, peaks, probe } from "./media.js";
-import { detail, findRender, NotFound, requireEntry, summary, timeline } from "./projects.js";
+import { adapterFor, detail, findRender, NotFound, requireEntry, summary, timeline } from "./projects.js";
 import { ImportError, importProject, listEntries, unlinkProject } from "./registry.js";
 import { CreateError, createProject } from "./create.js";
 import { cancelJob, compositions, enqueue, listJobs, RenderError, subscribeJobs } from "./render.js";
@@ -24,7 +24,7 @@ import {
 } from "./agent.js";
 import { deleteProvider, InvalidSettings, setActiveProvider, settingsView, upsertProvider } from "./settings.js";
 import type { ProviderInput } from "../../shared/contract.js";
-import { listSnapshots, restoreSnapshot, SnapshotNotFound } from "./snapshots.js";
+import { listSnapshots, restoreSnapshot, SnapshotNotFound, takeSnapshot } from "./snapshots.js";
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" } });
 
@@ -143,6 +143,30 @@ app.put<{ Params: { id: string }; Body: { items?: unknown } }>("/api/projects/:i
   await requireEntry(req.params.id);
   return writeEdits(req.params.id, req.body?.items);
 });
+
+// ---------- direct edits ----------
+
+// Writes a clip's text into the project source. The sources are copied first so the
+// change can be undone with the returned snapshot id.
+app.post<{ Params: { id: string }; Body: { clipId?: unknown; text?: unknown } }>(
+  "/api/projects/:id/clip-text",
+  async (req, reply) => {
+    const entry = await requireEntry(req.params.id);
+    const { clipId, text } = req.body ?? {};
+    if (typeof clipId !== "string" || typeof text !== "string" || !text.trim() || text.length > 2000) {
+      return reply.code(400).send({ error: "bad_request", message: "clipId and text (1-2000 characters) are required" });
+    }
+    const adapter = adapterFor(entry);
+    if (!adapter.setClipText) return reply.code(400).send({ error: "unsupported", message: "engine cannot edit text" });
+    const snapshot = await takeSnapshot(entry.id, entry.path);
+    try {
+      await adapter.setClipText(entry.path, clipId, text.trim());
+    } catch (err) {
+      return reply.code(400).send({ error: "edit_failed", message: (err as Error).message });
+    }
+    return { ok: true, snapshot: snapshot.id };
+  },
+);
 
 // ---------- renders ----------
 

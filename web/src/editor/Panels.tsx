@@ -5,6 +5,7 @@ import { editLabel, editTag, sceneAt } from "./edits";
 import { sceneName, trackLabel } from "./Timeline";
 import { t } from "../i18n";
 import type { PlayerController } from "./controller";
+import { ClipEdit } from "./ClipEdit";
 import type { Selection } from "./types";
 
 // ---------- assets ----------
@@ -156,6 +157,8 @@ export function Inspector({
   onEditNote,
   onDeleteEdit,
   focusEditId,
+  onSourceChanged,
+  onInstruction,
 }: {
   detail: ProjectDetail;
   render: Render | null;
@@ -166,6 +169,8 @@ export function Inspector({
   onEditNote: (id: string, note: string) => void;
   onDeleteEdit: (id: string) => void;
   focusEditId: string | null;
+  onSourceChanged: () => void;
+  onInstruction: (start: number, end: number, note: string) => void;
 }) {
   const fps = timeline?.format.fps ?? 30;
   const frameOf = (t: number) => Math.round(t * fps);
@@ -247,15 +252,20 @@ export function Inspector({
         <div className="inspector">
           <div className="insp-title">{c.text ? `${trackLabel(track.kind)} · ${c.label}` : c.label}</div>
           {!c.text && <Row k={t("insp.track")} v={trackLabel(track.kind)} />}
-          {c.text && <div className="insp-notes">{c.text}</div>}
-          <Row k={t("insp.start")} v={timecode(frameOf(c.start), fps)} />
-          <Row k={t("insp.end")} v={timecode(frameOf(c.end), fps)} />
           <Row k={t("insp.duration")} v={seconds(c.end - c.start, 2)} />
           {c.mediaStart !== undefined && <Row k={t("insp.mediaStart")} v={seconds(c.mediaStart, 2)} />}
           {c.volume !== undefined && <Row k={t("insp.level")} v={c.volume} />}
           {c.gain && <Row k={t("insp.gainPoints")} v={c.gain.length} />}
           {c.src && <Row k={t("insp.file")} v={<code>{c.src}</code>} />}
           {c.url && c.kind === "audio" && <audio className="insp-audio" controls src={c.url} preload="none" />}
+          <ClipEdit
+            projectId={detail.project.id}
+            clip={c}
+            track={track}
+            fps={fps}
+            onSourceChanged={onSourceChanged}
+            onInstruction={onInstruction}
+          />
           <div className="insp-actions">
             <button className="btn" onClick={() => controller.seekTime(c.start)}>
               {t("insp.goStart")}

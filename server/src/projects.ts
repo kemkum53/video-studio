@@ -253,7 +253,16 @@ export async function timeline(id: string, renderId?: string): Promise<Timeline>
   const duration = info?.duration ?? data.duration ?? 0;
 
   const sidecar = render ? await readSidecar(render.absPath) : null;
-  if (sidecar?.tracks?.length) data.tracks = sidecar.tracks;
+  if (sidecar?.tracks?.length) {
+    // The render's own tracks are shown; what can be edited comes from the source as it is now.
+    const current = new Map(data.tracks.flatMap((t) => t.clips).map((c) => [c.id, c]));
+    for (const clip of sidecar.tracks.flatMap((t) => t.clips)) {
+      const now = current.get(clip.id);
+      if (now?.editable) clip.editable = now.editable;
+      if (clip.text === undefined && now?.text !== undefined) clip.text = now.text;
+    }
+    data.tracks = sidecar.tracks;
+  }
 
   for (const track of data.tracks) {
     for (const clip of track.clips) {

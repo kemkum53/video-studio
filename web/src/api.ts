@@ -80,6 +80,8 @@ export const api = {
     request<{ ok: true }>(`/api/projects/${id}/chat`, json("POST", { text, brief, lang: getLang() })),
   answerPermission: (id: string, requestId: string, decision: PermissionDecision) =>
     request<{ ok: boolean }>(`/api/projects/${id}/chat/permission`, json("POST", { id: requestId, decision })),
+  setClipText: (id: string, clipId: string, text: string) =>
+    request<{ ok: boolean; snapshot: string }>(`/api/projects/${id}/clip-text`, json("POST", { clipId, text })),
   compositions: (id: string) => request<CompositionInfo[]>(`/api/projects/${id}/compositions`),
   render: (id: string, quality: RenderQuality, composition?: string) =>
     request<RenderJob>(`/api/projects/${id}/renders`, json("POST", { quality, composition })),

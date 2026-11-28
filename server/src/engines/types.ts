@@ -35,6 +35,8 @@ export interface EngineAdapter {
   // Video compositions the project can render; the first is the default.
   listCompositions(projectDir: string): Promise<Composition[]>;
   planRender(projectDir: string, opts: RenderOptions): Promise<RenderPlan>;
+  // Optional: write a clip's new text into the source. Clips marked editable.text support it.
+  setClipText?(projectDir: string, clipId: string, text: string): Promise<void>;
 }
 
 // ---------- rendering ----------

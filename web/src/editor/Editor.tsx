@@ -59,9 +59,13 @@ export function Editor({ projectId }: { projectId: string }) {
       .catch((e: Error) => setError(e.message));
   }, [projectId]);
 
+  // Clear the timeline only when switching versions; a refresh of the same one keeps it on
+  // screen (and the inspector open) until the new data arrives.
+  const shownRender = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     if (!detail) return;
-    setTimeline(null);
+    if (shownRender.current !== renderId) setTimeline(null);
+    shownRender.current = renderId;
     api
       .timeline(projectId, renderId ?? undefined)
       .then(setTimeline)
@@ -212,6 +216,15 @@ export function Editor({ projectId }: { projectId: string }) {
       setSelection({ kind: "edit", id: e.id });
       setFocusEditId(e.id);
       setLeftTab("edits");
+    },
+    [renderId, updateEdits],
+  );
+
+  // A note written by the studio (direct edits Claude has to carry out); selection stays where it is.
+  const addInstruction = useCallback(
+    (start: number, end: number, note: string) => {
+      const e = { ...makeEdit("note", nextRef.current++, start, end, renderId), note };
+      updateEdits((list) => [...list, e]);
     },
     [renderId, updateEdits],
   );
@@ -688,6 +701,8 @@ export function Editor({ projectId }: { projectId: string }) {
                 onEditNote={setEditNote}
                 onDeleteEdit={deleteEdit}
                 focusEditId={focusEditId}
+                onSourceChanged={() => reloadDetail()}
+                onInstruction={addInstruction}
               />
             </div>
           </div>

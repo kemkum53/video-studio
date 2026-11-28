@@ -543,3 +543,15 @@ body.resizing-x video, body.resizing-y video { pointer-events: none; }
 .pane-label.b { background: rgba(250, 204, 21, 0.15); color: #fde68a; }
 .compare-select { display: flex; align-items: center; gap: 6px; }
 .btn.on { background: var(--accent-2); border-color: var(--accent-2); color: #fff; }
+
+/* ---------- direct clip edits ---------- */
+
+.clip-edit { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.clip-edit-group { display: flex; flex-direction: column; gap: 6px; }
+.clip-edit-group .insp-actions { margin-top: 0; align-items: center; }
+.clip-edit-times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.clip-edit-times label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--fg-3); }
+.clip-edit-times input { height: 28px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--bg-1); color: var(--fg); font: 12px Consolas, "Cascadia Mono", monospace; }
+.clip-edit-times input:focus { outline: none; border-color: var(--accent); }
+.clip-edit-notice { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.clip-edit-times label { min-width: 0; } .clip-edit-times input { width: 100%; min-width: 0; box-sizing: border-box; }

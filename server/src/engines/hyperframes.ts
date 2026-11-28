@@ -90,6 +90,31 @@ function readGain(el: HTMLElement): GainPoint[] | undefined {
   }
 }
 
+function isLeaf(el: HTMLElement): boolean {
+  return el.childNodes.every((n) => n.nodeType === 3);
+}
+
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+// Replaces the text of one plain text element, leaving every other byte of the file as it was.
+async function setClipText(projectDir: string, clipId: string, text: string): Promise<void> {
+  const compDir = await compositionDir(projectDir);
+  if (!compDir) throw new Error("no HyperFrames composition found");
+  const file = path.join(compDir, "index.html");
+  const src = await fs.readFile(file, "utf8");
+  const matches = parse(src).querySelectorAll("[data-start]").filter((el) => el.id === clipId);
+  if (matches.length !== 1) throw new Error(`clip "${clipId}" not found once in index.html`);
+  const el = matches[0];
+  if (!isLeaf(el)) throw new Error(`clip "${clipId}" contains other elements; its text cannot be edited directly`);
+  const [r0, r1] = el.range;
+  const outer = src.slice(r0, r1);
+  const openEnd = outer.indexOf(">") + 1;
+  const closeStart = outer.lastIndexOf("</");
+  if (openEnd <= 0 || closeStart < openEnd) throw new Error(`clip "${clipId}" has no closing tag`);
+  const next = src.slice(0, r0) + outer.slice(0, openEnd) + escapeHtml(text) + outer.slice(closeStart) + src.slice(r1);
+  await fs.writeFile(file, next);
+}
+
 function clipKind(el: HTMLElement): ClipKind {
   switch (el.rawTagName?.toLowerCase()) {
     case "audio":
@@ -147,6 +172,11 @@ async function readTimeline(projectDir: string): Promise<EngineTimeline> {
       volume: num(el, "data-volume"),
       gain: readGain(el),
     };
+    // Plain text elements (no child elements) can be edited from the studio.
+    if (kind === "text" && isLeaf(el)) {
+      clip.text = el.text.trim();
+      if (el.id) clip.editable = { text: true };
+    }
 
     let track = byTrack.get(key);
     if (!track) {
@@ -198,6 +228,7 @@ export const hyperframes: EngineAdapter = {
   },
   readTimeline,
   listAssets,
+  setClipText,
   listCompositions,
   async planRender(projectDir, opts) {
     const compDir = await compositionDir(projectDir);

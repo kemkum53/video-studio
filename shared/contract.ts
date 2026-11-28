@@ -65,6 +65,7 @@ export interface Clip {
   volume?: number;
   gain?: GainPoint[];
   text?: string; // spoken or shown words, e.g. a voice-over line
+  editable?: { text?: boolean }; // what the studio can change in the source directly
 }
 
 export type TrackKind = "video" | "image" | "voice" | "music" | "audio" | "caption";
