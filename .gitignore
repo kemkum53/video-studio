@@ -5,3 +5,4 @@ projects/
 *.log
 server.log
 web.log
+.env

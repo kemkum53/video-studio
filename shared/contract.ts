@@ -121,3 +121,83 @@ export interface EditItem {
   createdAt: string;
   updatedAt: string;
 }
+
+// ---------- agent chat ----------
+// One Claude session per project. The studio keeps a display log of the chat in
+// data/projects/<id>/chat.json; the agent's own transcript lives with the SDK.
+
+export type ChatItem =
+  | { id: string; kind: "user"; at: string; text: string; brief?: string; snapshot?: string }
+  | { id: string; kind: "assistant"; at: string; text: string }
+  | { id: string; kind: "tool"; at: string; name: string; detail: string; error?: boolean }
+  | {
+      id: string;
+      kind: "result";
+      at: string;
+      ok: boolean;
+      durationMs: number;
+      turns: number;
+      message?: string;
+      newRenders?: string[]; // render ids that appeared during the turn
+    }
+  | { id: string; kind: "error"; at: string; message: string };
+
+export interface ChatState {
+  running: boolean;
+  provider: { name: string; model: string } | null; // active provider, null when none is set up
+  items: ChatItem[];
+}
+
+// Server-sent events on /api/projects/:id/chat/stream.
+export type ChatEvent =
+  | { type: "state"; state: ChatState }
+  | { type: "item"; item: ChatItem }
+  | { type: "delta"; id: string; text: string } // appended to an assistant item
+  | { type: "tool_error"; id: string }
+  | { type: "running"; running: boolean };
+
+export interface SnapshotInfo {
+  id: string;
+  at: string;
+  files: number;
+  bytes: number;
+}
+
+// ---------- settings ----------
+// anthropic: Anthropic API key. compatible: any Anthropic-compatible endpoint
+// (proxy, gateway) with a base URL and token. claude_login: the Claude Code
+// login already on this machine.
+
+export type ProviderKind = "anthropic" | "compatible" | "claude_login";
+
+export interface ProviderView {
+  id: string;
+  name: string;
+  kind: ProviderKind;
+  baseUrl: string;
+  configDir: string; // Claude config folder, empty = default
+  model: string;
+  secretSet: boolean;
+  secretHint: string; // last characters of the secret, for recognising it
+}
+
+export interface ProviderInput {
+  name: string;
+  kind: ProviderKind;
+  baseUrl?: string;
+  secret?: string; // empty keeps the stored secret
+  configDir?: string;
+  model?: string;
+}
+
+export interface SettingsView {
+  activeProvider: string | null;
+  providers: ProviderView[];
+}
+
+export interface ProviderTest {
+  ok: boolean;
+  ms: number;
+  model?: string;
+  error?: string;
+}

@@ -1,4 +1,14 @@
-import type { EditItem, ProjectDetail, ProjectSummary, Timeline } from "../../shared/contract";
+import type {
+  ChatState,
+  EditItem,
+  ProjectDetail,
+  ProjectSummary,
+  ProviderInput,
+  ProviderTest,
+  SettingsView,
+  SnapshotInfo,
+  Timeline,
+} from "../../shared/contract";
 
 export class ApiError extends Error {
   constructor(
@@ -27,6 +37,12 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+const json = (method: string, body?: unknown): RequestInit => ({
+  method,
+  headers: body === undefined ? undefined : { "content-type": "application/json" },
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+
 export const api = {
   projects: () => request<ProjectSummary[]>("/api/projects"),
   project: (id: string) => request<ProjectDetail>(`/api/projects/${id}`),
@@ -45,6 +61,21 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ items }),
     }),
+  chat: (id: string) => request<ChatState>(`/api/projects/${id}/chat`),
+  sendChat: (id: string, text: string, brief?: string) =>
+    request<{ ok: true }>(`/api/projects/${id}/chat`, json("POST", { text, brief })),
+  stopChat: (id: string) => request<{ stopped: boolean }>(`/api/projects/${id}/chat/stop`, json("POST")),
+  resetChat: (id: string) => request<ChatState>(`/api/projects/${id}/chat/reset`, json("POST")),
+  snapshots: (id: string) => request<SnapshotInfo[]>(`/api/projects/${id}/snapshots`),
+  restoreSnapshot: (id: string, sid: string) =>
+    request<{ restored: number; backup: SnapshotInfo }>(`/api/projects/${id}/snapshots/${sid}/restore`, json("POST")),
+  settings: () => request<SettingsView>("/api/settings"),
+  addProvider: (input: ProviderInput) => request<SettingsView>("/api/settings/providers", json("POST", input)),
+  updateProvider: (pid: string, input: ProviderInput) =>
+    request<SettingsView>(`/api/settings/providers/${pid}`, json("PUT", input)),
+  deleteProvider: (pid: string) => request<SettingsView>(`/api/settings/providers/${pid}`, json("DELETE")),
+  setActiveProvider: (pid: string) => request<SettingsView>("/api/settings/active", json("PUT", { id: pid })),
+  testProvider: (pid: string) => request<ProviderTest>(`/api/settings/providers/${pid}/test`, json("POST")),
   peaks: (id: string, src: string) =>
     request<{ rate: number; duration: number; peaks: number[] }>(
       `/api/projects/${id}/peaks?src=${encodeURIComponent(src)}`,

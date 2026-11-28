@@ -299,24 +299,3 @@ export function Inspector({
     </div>
   );
 }
-
-// ---------- Claude ----------
-
-export function ChatPanel({ pending }: { pending: number }) {
-  const [text, setText] = useState("");
-  return (
-    <div className="chat">
-      <div className="panel-head">
-        Claude <span className="pill off">Bağlı değil</span>
-        {pending > 0 && <span className="pill on">{pending} düzenleme</span>}
-      </div>
-      <div className="chat-log" />
-      <div className="chat-input">
-        <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Mesaj" rows={3} disabled />
-        <button className="btn primary" disabled>
-          Gönder
-        </button>
-      </div>
-    </div>
-  );
-}

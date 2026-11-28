@@ -6,7 +6,9 @@ import { date, timecode } from "../format";
 import { ContextMenu, type MenuItem, type MenuState } from "../ui/ContextMenu";
 import { PlayerController } from "./controller";
 import { buildBrief, EDIT_LABEL, makeEdit } from "./edits";
-import { AssetsPanel, ChatPanel, EditsPanel, Inspector } from "./Panels";
+import { AssetsPanel, EditsPanel, Inspector } from "./Panels";
+import { ChatPanel } from "./Chat";
+import { SettingsModal } from "../ui/SettingsModal";
 import { Player } from "./Player";
 import { clampZoom, sceneName, Timeline, ZOOM_STEP, ZOOM_STEP_FINE, type TimelineHandle } from "./Timeline";
 import { Transport } from "./Transport";
@@ -32,6 +34,7 @@ export function Editor({ projectId }: { projectId: string }) {
   const [leftTab, setLeftTab] = useState<"assets" | "edits">("assets");
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [focusEditId, setFocusEditId] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const timelineHost = useRef<HTMLDivElement>(null);
   const [sizes, setSizes, resetSize] = usePanelSizes();
   const timelineApi = useRef<TimelineHandle>(null);
@@ -209,6 +212,25 @@ export function Editor({ projectId }: { projectId: string }) {
     (id: string, note: string) =>
       updateEdits((list) => list.map((e) => (e.id === id ? { ...e, note, updatedAt: new Date().toISOString() } : e))),
     [updateEdits],
+  );
+
+  const briefText = useCallback(
+    () => (detail && edits.length ? buildBrief({ project: detail.project, render, fps, scenes, edits }) : null),
+    [detail, render, fps, scenes, edits],
+  );
+
+  // After an agent turn or a restore: re-read renders and the timeline.
+  const reloadDetail = useCallback(
+    (selectId?: string) => {
+      api
+        .project(projectId)
+        .then((d) => {
+          setDetail(d);
+          setRenderId((cur) => (selectId && d.renders.some((r) => r.id === selectId) ? selectId : cur));
+        })
+        .catch((e: Error) => setError(e.message));
+    },
+    [projectId],
   );
 
   const copyBrief = useCallback(async () => {
@@ -538,6 +560,9 @@ export function Editor({ projectId }: { projectId: string }) {
             </select>
           </label>
         )}
+        <button className="btn ghost" onClick={() => setSettingsOpen(true)}>
+          Ayarlar
+        </button>
       </header>
 
       <aside className="left">
@@ -598,8 +623,18 @@ export function Editor({ projectId }: { projectId: string }) {
             />
           </div>
         </div>
-        <ChatPanel pending={edits.length} />
+        <ChatPanel
+          projectId={projectId}
+          pendingEdits={edits.length}
+          buildBrief={briefText}
+          onTurnEnd={(ids) => reloadDetail(ids[0])}
+          onOpenRender={(id) => reloadDetail(id)}
+          onRestored={() => reloadDetail()}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
       </aside>
+
+      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
 
       <section className="bottom" ref={timelineHost}>
         {timeline && pxPerSec !== null ? (

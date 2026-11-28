@@ -1,0 +1,417 @@
+// Claude agent per project, on the Claude Agent SDK. The working directory is the
+// project folder; each user message is one query() turn resumed on the same
+// session. The studio keeps its own display log and pushes events to the UI.
+import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { query, type CanUseTool, type Query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { ChatEvent, ChatItem, ChatState, ProviderTest } from "../../shared/contract.js";
+import { AGENT_MAX_TURNS, DATA_DIR } from "./config.js";
+import { isInside, toPosix } from "./fsutil.js";
+import { detail, requireEntry } from "./projects.js";
+import type { RegistryEntry } from "./registry.js";
+import { connection } from "./settings.js";
+import { takeSnapshot } from "./snapshots.js";
+
+interface StoredChat {
+  sessionId: string | null;
+  items: ChatItem[];
+}
+
+interface Session {
+  projectId: string;
+  chat: StoredChat;
+  running: Query | null;
+  busy: boolean; // set from the moment a send is accepted until its turn ends
+  stopRequested: boolean;
+  listeners: Set<(e: ChatEvent) => void>;
+  saveTimer: NodeJS.Timeout | null;
+}
+
+const sessions = new Map<string, Session>();
+
+export class AgentBusy extends Error {}
+
+// Provider errors a retry will not fix; the turn stops on the first one.
+const FATAL_ERRORS = new Set([
+  "authentication_failed",
+  "oauth_org_not_allowed",
+  "account_on_hold",
+  "verification_required",
+  "billing_error",
+  "model_not_found",
+  "invalid_request",
+  "cloud_credential_error",
+]);
+export class AgentNotConfigured extends Error {}
+
+function chatFile(projectId: string): string {
+  return path.join(DATA_DIR, "projects", projectId, "chat.json");
+}
+
+async function load(projectId: string): Promise<Session> {
+  let s = sessions.get(projectId);
+  if (s) return s;
+  let chat: StoredChat = { sessionId: null, items: [] };
+  try {
+    chat = JSON.parse(await fs.readFile(chatFile(projectId), "utf8")) as StoredChat;
+  } catch {
+    // no chat yet
+  }
+  s = sessions.get(projectId) ?? { projectId, chat, running: null, busy: false, stopRequested: false, listeners: new Set(), saveTimer: null };
+  sessions.set(projectId, s);
+  return s;
+}
+
+async function saveNow(s: Session): Promise<void> {
+  if (s.saveTimer) {
+    clearTimeout(s.saveTimer);
+    s.saveTimer = null;
+  }
+  const file = chatFile(s.projectId);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(s.chat, null, 2));
+  await fs.rename(tmp, file);
+}
+
+function saveSoon(s: Session): void {
+  if (s.saveTimer) return;
+  s.saveTimer = setTimeout(() => void saveNow(s).catch(() => undefined), 1000);
+}
+
+function emit(s: Session, e: ChatEvent): void {
+  for (const fn of s.listeners) fn(e);
+}
+
+function push(s: Session, item: ChatItem): ChatItem {
+  s.chat.items.push(item);
+  emit(s, { type: "item", item });
+  saveSoon(s);
+  return item;
+}
+
+async function state(s: Session): Promise<ChatState> {
+  const c = await connection();
+  return { running: s.busy, provider: c ? { name: c.provider.name, model: c.model } : null, items: s.chat.items };
+}
+
+export async function chatState(projectId: string): Promise<ChatState> {
+  return state(await load(projectId));
+}
+
+export async function subscribe(projectId: string, fn: (e: ChatEvent) => void): Promise<() => void> {
+  const s = await load(projectId);
+  s.listeners.add(fn);
+  fn({ type: "state", state: await state(s) });
+  return () => s.listeners.delete(fn);
+}
+
+// Settings changed: tell every open chat which provider is now active.
+export async function broadcastState(): Promise<void> {
+  for (const s of sessions.values()) if (s.listeners.size) emit(s, { type: "state", state: await state(s) });
+}
+
+// ---------- prompt ----------
+
+function systemAppend(entry: RegistryEntry, engineLabel: string): string {
+  return [
+    "You are working inside Video Studio, a local editor where the user reviews renders frame by frame.",
+    `The working directory is the folder of the video project "${entry.name}" (engine: ${engineLabel}).`,
+    "The user may attach an edit list from the studio. Timecodes are HH:MM:SS:FF at the project frame rate;",
+    "frame ranges are inclusive. Each item names the render it was placed on and the scene it falls in.",
+    "Change the project source to carry out the request. When the change affects the picture or sound,",
+    "render a new version next to the existing ones, using the next version number and the same file name",
+    "pattern, so the studio lists it. Never overwrite or delete existing renders.",
+    "Only change files inside the project folder.",
+    "Reply to the user in Turkish, briefly: what you changed, what you rendered, and anything you could not do.",
+  ].join("\n");
+}
+
+// Edits are limited to the project folder. Bash is allowed because rendering needs it.
+function permissions(root: string): CanUseTool {
+  return async (toolName, input) => {
+    const target = (input.file_path ?? input.notebook_path) as string | undefined;
+    if (["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(toolName)) {
+      if (target && isInside(root, path.resolve(root, target))) return { behavior: "allow", updatedInput: input };
+      return { behavior: "deny", message: "Only files inside the project folder can be changed." };
+    }
+    return { behavior: "allow", updatedInput: input };
+  };
+}
+
+function toolDetail(root: string, name: string, input: Record<string, unknown>): string {
+  const rel = (p: unknown) => {
+    if (typeof p !== "string") return "";
+    const abs = path.resolve(root, p);
+    return isInside(root, abs) ? toPosix(path.relative(root, abs)) : p;
+  };
+  switch (name) {
+    case "Bash":
+      return String(input.command ?? "").slice(0, 300);
+    case "Read":
+    case "Write":
+    case "Edit":
+    case "MultiEdit":
+      return rel(input.file_path);
+    case "Glob":
+    case "Grep":
+      return String(input.pattern ?? "");
+    case "WebFetch":
+      return String(input.url ?? "");
+    case "WebSearch":
+      return String(input.query ?? "");
+    case "TodoWrite":
+      return "";
+    default:
+      return JSON.stringify(input).slice(0, 200);
+  }
+}
+
+
+// ---------- turns ----------
+
+export async function send(projectId: string, text: string, brief?: string): Promise<void> {
+  const conn = await connection();
+  if (!conn) throw new AgentNotConfigured("no model provider is set up");
+  const s = await load(projectId);
+  if (s.busy) throw new AgentBusy("a turn is already running");
+  s.busy = true;
+  s.stopRequested = false;
+  emit(s, { type: "running", running: true });
+  try {
+    const entry = await requireEntry(projectId);
+    const before = await detail(projectId);
+    const knownRenders = new Set(before.renders.map((r) => r.id));
+
+    // Copy the sources before the agent can touch them.
+    let snapshot: string | undefined;
+    try {
+      snapshot = (await takeSnapshot(projectId, entry.path)).id;
+    } catch {
+      // A failed copy must not block the turn; the item just has no restore point.
+    }
+    push(s, { id: randomUUID(), kind: "user", at: new Date().toISOString(), text: text.trim(), brief, snapshot });
+    await saveNow(s);
+
+    const prompt = brief ? `${brief.trim()}\n\n${text.trim()}`.trim() : text.trim();
+    const q = query({
+      prompt,
+      options: {
+        cwd: entry.path,
+        model: conn.model,
+        resume: s.chat.sessionId ?? undefined,
+        includePartialMessages: true,
+        maxTurns: AGENT_MAX_TURNS,
+        settingSources: ["user", "project", "local"],
+        systemPrompt: { type: "preset", preset: "claude_code", append: systemAppend(entry, before.project.engineLabel) },
+        permissionMode: "default",
+        canUseTool: permissions(entry.path),
+        env: conn.env,
+        stderr: (d) => process.stderr.write(`[agent ${projectId}] ${d}`),
+      },
+    });
+    s.running = q;
+    void run(s, q, entry.path, knownRenders);
+  } catch (err) {
+    s.busy = false;
+    emit(s, { type: "running", running: false });
+    throw err;
+  }
+}
+
+async function run(s: Session, q: Query, root: string, knownRenders: Set<string>): Promise<void> {
+  const started = Date.now();
+  const toolItems = new Map<string, string>(); // tool_use id -> chat item id
+  let current: Extract<ChatItem, { kind: "assistant" }> | null = null;
+  let result: SDKMessage | null = null;
+  let fatal = false;
+
+  try {
+    for await (const m of q) {
+      if (m.type === "system" && m.subtype === "api_retry" && FATAL_ERRORS.has(m.error)) {
+        fatal = true;
+        push(s, { id: randomUUID(), kind: "error", at: new Date().toISOString(), message: m.error });
+        await q.interrupt().catch(() => undefined);
+      } else if (m.type === "system" && m.subtype === "init") {
+        if (s.chat.sessionId !== m.session_id) {
+          s.chat.sessionId = m.session_id;
+          saveSoon(s);
+        }
+      } else if (m.type === "stream_event" && m.parent_tool_use_id === null) {
+        const ev = m.event;
+        if (ev.type === "content_block_start" && ev.content_block.type === "text") {
+          current = { id: randomUUID(), kind: "assistant", at: new Date().toISOString(), text: "" };
+          push(s, current);
+        } else if (ev.type === "content_block_delta" && ev.delta.type === "text_delta" && current) {
+          current.text += ev.delta.text;
+          emit(s, { type: "delta", id: current.id, text: ev.delta.text });
+          saveSoon(s);
+        } else if (ev.type === "content_block_stop") {
+          current = null;
+        }
+      } else if (m.type === "assistant" && m.parent_tool_use_id === null) {
+        for (const b of m.message.content) {
+          if (b.type === "tool_use" && !toolItems.has(b.id)) {
+            const item = push(s, {
+              id: randomUUID(),
+              kind: "tool",
+              at: new Date().toISOString(),
+              name: b.name,
+              detail: toolDetail(root, b.name, (b.input ?? {}) as Record<string, unknown>),
+            });
+            toolItems.set(b.id, item.id);
+          }
+        }
+      } else if (m.type === "user" && m.parent_tool_use_id === null && Array.isArray(m.message.content)) {
+        for (const b of m.message.content) {
+          if (b.type === "tool_result" && b.is_error) {
+            const id = toolItems.get(b.tool_use_id);
+            const item = s.chat.items.find((x) => x.id === id);
+            if (item && item.kind === "tool") {
+              item.error = true;
+              emit(s, { type: "tool_error", id: item.id });
+            }
+          }
+        }
+      } else if (m.type === "result") {
+        result = m;
+      }
+    }
+  } catch (err) {
+    // Stopping makes the SDK end with an error; that is not one for the user.
+    if (!s.stopRequested && !fatal) push(s, { id: randomUUID(), kind: "error", at: new Date().toISOString(), message: errorText(err) });
+  } finally {
+    let newRenders: string[] = [];
+    try {
+      newRenders = (await detail(s.projectId)).renders.map((r) => r.id).filter((id) => !knownRenders.has(id));
+    } catch {
+      // project folder unreadable; report without renders
+    }
+    if (s.stopRequested) {
+      push(s, {
+        id: randomUUID(),
+        kind: "result",
+        at: new Date().toISOString(),
+        ok: false,
+        durationMs: Date.now() - started,
+        turns: result && result.type === "result" ? (result.num_turns ?? 0) : 0,
+        message: "stopped",
+        newRenders,
+      });
+    } else if (result && result.type === "result") {
+      const ok = result.subtype === "success" && !result.is_error;
+      push(s, {
+        id: randomUUID(),
+        kind: "result",
+        at: new Date().toISOString(),
+        ok,
+        durationMs: result.duration_ms ?? Date.now() - started,
+        turns: result.num_turns ?? 0,
+        message: ok ? undefined : result.subtype,
+        newRenders,
+      });
+    } else if (newRenders.length) {
+      push(s, {
+        id: randomUUID(),
+        kind: "result",
+        at: new Date().toISOString(),
+        ok: false,
+        durationMs: Date.now() - started,
+        turns: 0,
+        message: "stopped",
+        newRenders,
+      });
+    }
+    s.running = null;
+    s.busy = false;
+    emit(s, { type: "running", running: false });
+    await saveNow(s).catch(() => undefined);
+  }
+}
+
+function errorText(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  return msg.length > 500 ? `${msg.slice(0, 500)}…` : msg;
+}
+
+export async function stop(projectId: string): Promise<boolean> {
+  const s = await load(projectId);
+  if (!s.running) return false;
+  s.stopRequested = true;
+  await s.running.interrupt().catch(() => undefined);
+  return true;
+}
+
+// Starts a new conversation. The old display log is kept on disk as chat-<time>.json.
+export async function reset(projectId: string): Promise<ChatState> {
+  const s = await load(projectId);
+  if (s.busy) throw new AgentBusy("a turn is running");
+  await saveNow(s);
+  if (s.chat.items.length) {
+    const stamp = new Date().toISOString().replace(/[-:.]/g, "");
+    await fs.copyFile(chatFile(projectId), path.join(path.dirname(chatFile(projectId)), `chat-${stamp}.json`));
+  }
+  s.chat = { sessionId: null, items: [] };
+  await saveNow(s);
+  const st = await state(s);
+  emit(s, { type: "state", state: st });
+  return st;
+}
+
+export function isRunning(projectId: string): boolean {
+  return sessions.get(projectId)?.busy ?? false;
+}
+
+const TEST_TIMEOUT_MS = 45_000;
+
+// One short request through a provider, to check the connection and measure it.
+// error is "unreachable", "timeout" or the provider's own message.
+export async function testProvider(providerId: string): Promise<ProviderTest> {
+  const c = await connection(providerId);
+  if (!c) return { ok: false, ms: 0, error: "provider not found" };
+  const t0 = Date.now();
+  // A dead address would otherwise sit in SDK retries for minutes.
+  if (c.provider.kind === "compatible") {
+    try {
+      await fetch(c.provider.baseUrl, { signal: AbortSignal.timeout(5000) });
+    } catch {
+      return { ok: false, ms: Date.now() - t0, error: "unreachable" };
+    }
+  }
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), TEST_TIMEOUT_MS);
+  try {
+    let model: string | undefined;
+    let error: string | undefined;
+    const q = query({
+      prompt: "Reply with the single word: ok",
+      options: {
+        model: c.model,
+        maxTurns: 1,
+        tools: [],
+        settingSources: [],
+        persistSession: false,
+        abortController: abort,
+        // One retry is enough to tell a working provider from a broken one.
+        env: { ...c.env, CLAUDE_CODE_MAX_RETRIES: "1" },
+      },
+    });
+    for await (const m of q) {
+      if (m.type === "system" && m.subtype === "init") model = m.model;
+      if (m.type === "system" && m.subtype === "api_retry" && FATAL_ERRORS.has(m.error)) {
+        abort.abort();
+        return { ok: false, ms: Date.now() - t0, model, error: m.error };
+      }
+      if (m.type === "assistant" && m.error) error = String(m.error);
+      if (m.type === "result" && (m.subtype !== "success" || m.is_error)) {
+        error ??= m.subtype === "success" ? m.result : m.subtype;
+      }
+    }
+    return error ? { ok: false, ms: Date.now() - t0, model, error } : { ok: true, ms: Date.now() - t0, model };
+  } catch (err) {
+    return { ok: false, ms: Date.now() - t0, error: abort.signal.aborted ? "timeout" : errorText(err) };
+  } finally {
+    clearTimeout(timer);
+  }
+}

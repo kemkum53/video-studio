@@ -4,11 +4,13 @@ import { api, ApiError, frameUrl } from "../api";
 import { navigate } from "../App";
 import { clock, date } from "../format";
 import { Modal } from "../ui/Modal";
+import { SettingsModal } from "../ui/SettingsModal";
 
 export function Projects() {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const load = useCallback(() => {
     api
@@ -24,6 +26,9 @@ export function Projects() {
       <header className="topbar">
         <div className="brand">Stüdyo</div>
         <div className="spacer" />
+        <button className="btn ghost" onClick={() => setSettingsOpen(true)}>
+          Ayarlar
+        </button>
         <button className="btn primary" onClick={() => setImporting(true)}>
           İçe aktar
         </button>
@@ -41,6 +46,8 @@ export function Projects() {
           {projects?.map((p) => <ProjectCard key={p.id} p={p} />)}
         </div>
       </main>
+
+      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
 
       {importing && (
         <ImportModal
