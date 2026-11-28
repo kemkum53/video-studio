@@ -43,7 +43,7 @@ function same(d: Draft, p: ProviderView | null): boolean {
   );
 }
 
-export function SettingsModal({ onClose }: { onClose: () => void }) {
+export function SettingsModal({ onClose, onShortcuts }: { onClose: () => void; onShortcuts: () => void }) {
   const [settings, setSettings] = useState<SettingsView | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +130,9 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
       <div className="settings">
         <div className="settings-head">
           <h3>{t("settings.language")}</h3>
+          <button className="btn ghost sm" onClick={onShortcuts}>
+            {t("shortcuts.open")}
+          </button>
         </div>
         <label className="field">
           <select value={lang} aria-label={t("settings.language")} onChange={(e) => setLang(e.target.value as Lang)}>

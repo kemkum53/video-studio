@@ -8,6 +8,7 @@ import { HYPERFRAMES_VERSION, PROJECTS_DIR, TEMPLATES_DIR } from "./config.js";
 import { isDir } from "./fsutil.js";
 import { run } from "./proc.js";
 import { freeProjectDir, listEntries, setDisplayName, type RegistryEntry } from "./registry.js";
+import { writeEdits } from "./edits.js";
 
 
 const SIZES: Record<NewFormat, [number, number]> = {
@@ -68,6 +69,83 @@ async function createHyperframes(dir: string, id: string, name: string, format: 
     // Windows can hold the folder briefly after the CLI exits; a leftover staging folder is harmless.
     await fs.rm(staging, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined);
   }
+}
+
+// ---------- sample project ----------
+// A short HyperFrames video with a few open marks, to try the whole loop on.
+
+type SampleLang = "en" | "tr";
+
+const SAMPLE_TEXT: Record<SampleLang, Record<string, string>> = {
+  en: {
+    name: "Sample project",
+    TITLE: "Hello",
+    SUBTITLE: "A sample to try the studio on",
+    CARD_TITLE: "Mark a moment",
+    CARD_BODY: "Press M on the timeline, write what should change and send it to Claude.",
+    OUTRO: "Your turn",
+    SCENE1: "Intro",
+    SCENE2: "Card",
+    SCENE3: "Outro",
+    mark1: "Make the title yellow.",
+    mark2: "Make the card corners less round.",
+    mark3: "Add a small \"Video Studio\" line under the closing text.",
+  },
+  tr: {
+    name: "Örnek proje",
+    TITLE: "Merhaba",
+    SUBTITLE: "Stüdyoyu denemek için bir örnek",
+    CARD_TITLE: "Bir anı işaretle",
+    CARD_BODY: "Zaman çizelgesinde M'ye bas, ne değişsin yaz ve Claude'a gönder.",
+    OUTRO: "Sıra sende",
+    SCENE1: "Giriş",
+    SCENE2: "Kart",
+    SCENE3: "Kapanış",
+    mark1: "Başlığı sarı yap.",
+    mark2: "Kartın köşeleri daha az yuvarlak olsun.",
+    mark3: "Kapanış yazısının altına küçük bir \"Video Studio\" satırı ekle.",
+  },
+};
+
+export async function createSample(lang: SampleLang): Promise<RegistryEntry> {
+  const text = SAMPLE_TEXT[lang];
+  const { id, dir } = await freeProjectDir(text.name);
+  try {
+    await fs.cp(path.join(TEMPLATES_DIR, "sample"), dir, { recursive: true, errorOnExist: true });
+    const fill = Object.entries(text)
+      .filter(([k]) => k === k.toUpperCase())
+      .map(([k, v]) => [`__${k}__`, htmlText(v)] as [string, string]);
+    await replaceIn(path.join(dir, "index.html"), [...fill, ["__LANG__", lang]]);
+    await replaceIn(path.join(dir, "scenes.json"), fill.map(([k, v]) => [k, jsText(v)]));
+    await replaceIn(path.join(dir, "package.json"), [["__SLUG__", id], ["__HF__", HYPERFRAMES_VERSION]]);
+    await replaceIn(path.join(dir, "meta.json"), [["__SLUG__", id]]);
+  } catch (err) {
+    await fs.rm(dir, { recursive: true, force: true });
+    throw err;
+  }
+  await setDisplayName(id, text.name);
+  const now = new Date().toISOString();
+  const mark = (n: number, kind: "note" | "marker", start: number, end: number | undefined, note: string) => ({
+    id: `sample${n}`,
+    ref: n,
+    kind,
+    start,
+    end,
+    note,
+    renderId: null,
+    createdAt: now,
+    updatedAt: now,
+    status: "open",
+    statusAt: now,
+  });
+  await writeEdits(id, [
+    mark(1, "note", 0, 4, text.mark1),
+    mark(2, "marker", 5, undefined, text.mark2),
+    mark(3, "note", 8, 12, text.mark3),
+  ]);
+  const entry = (await listEntries()).find((e) => e.id === id);
+  if (!entry) throw new CreateError(`created folder is not a known project: ${dir}`, "engine_failed");
+  return entry;
 }
 
 export async function createProject(input: { name?: unknown; engine?: unknown; format?: unknown }): Promise<RegistryEntry> {

@@ -1,0 +1,279 @@
+// The studio from the user's side, against the server e2e/serve.mjs starts: a HyperFrames
+// demo project with two renders, a folder to import and a stand-in model. The tests run in
+// order and build on each other (marks made early are sent to the model later).
+import fs from "node:fs";
+import path from "node:path";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+
+// Tests run from the repository root.
+const RUN = path.resolve("e2e", ".run");
+const DEMO = path.join(RUN, "projects", "demo");
+
+test.describe.configure({ mode: "serial" });
+
+type Mark = { id: string; ref: number; kind: string; start: number; end?: number; note: string; status: string; doneNote?: string };
+
+async function marks(request: APIRequestContext, project = "demo"): Promise<Mark[]> {
+  const res = await request.get(`/api/projects/${project}/edits`);
+  return ((await res.json()) as { items: Mark[] }).items;
+}
+
+async function openDemo(page: Page) {
+  await page.goto("/#/p/demo");
+  await expect(page.locator(".topbar .title")).toHaveText("demo");
+  await expect(page.locator(".timeline")).toBeVisible();
+}
+
+const timecode = (page: Page) => page.locator(".tc-main");
+
+test("projects page lists the demo project", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await expect(page.locator(".card", { hasText: "demo" })).toBeVisible();
+});
+
+test("a folder is imported as a copy", async ({ page, request }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Import" }).click();
+  const dialog = page.getByRole("dialog", { name: "Import project" });
+  await dialog.getByLabel("Folder").fill(path.join(RUN, "outside", "import-me"));
+  await dialog.getByRole("button", { name: "Import" }).click();
+  await expect(page).toHaveURL(/#\/p\/import-me/);
+  await expect(page.locator(".topbar .title")).toHaveText("import-me");
+  expect(fs.existsSync(path.join(RUN, "projects", "import-me", "out", "first.mp4"))).toBe(true);
+  const list = (await (await request.get("/api/projects")).json()) as { id: string; source: string }[];
+  expect(list.find((p) => p.id === "import-me")?.source).toBe("native");
+});
+
+test("a new Remotion project opens with no render yet", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New project" }).click();
+  const dialog = page.getByRole("dialog", { name: "New project" });
+  await dialog.getByLabel("Name").fill("E2E Remotion");
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(page.locator(".topbar .title")).toHaveText("E2E Remotion");
+  await expect(page.getByRole("button", { name: "Render a draft" })).toBeVisible();
+  expect(fs.existsSync(path.join(RUN, "projects", "e2e-remotion", "src", "Root.tsx"))).toBe(true);
+});
+
+test("playback keys move the playhead frame by frame", async ({ page }) => {
+  await openDemo(page);
+  await expect(timecode(page)).toHaveText("00:00:00:00");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
+  await expect(timecode(page)).toHaveText("00:00:00:03");
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(timecode(page)).toHaveText("00:00:01:03");
+  await page.keyboard.press("Home");
+  await expect(timecode(page)).toHaveText("00:00:00:00");
+  await page.keyboard.press("End");
+  await expect(timecode(page)).toHaveText("00:00:11:29");
+  await page.keyboard.press("Home");
+});
+
+test("marks are placed from the keyboard and saved", async ({ page, request }) => {
+  await openDemo(page);
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("m"); // #1 marker at 1 s
+  await expect(page.locator(".edit-row", { hasText: "#1" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.locator(".center-col").click({ position: { x: 5, y: 5 } });
+
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("i");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("o");
+  await page.keyboard.press("x"); // #2 trim 2 s - 3 s
+  await page.keyboard.press("Escape");
+
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("n"); // #3 note at 5 s, its text box gets focus
+  await page.keyboard.type("Make the card blue");
+  await page.locator(".center-col").click({ position: { x: 5, y: 5 } });
+
+  await expect.poll(async () => (await marks(request)).map((m) => `${m.ref} ${m.kind} ${m.start} ${m.status}`)).toEqual([
+    "1 marker 1 open",
+    "2 trim 2 open",
+    "3 note 5 open",
+  ]);
+  expect((await marks(request))[1].end).toBeCloseTo(3 + 1 / 30, 5);
+  expect((await marks(request))[2].note).toBe("Make the card blue");
+});
+
+test("a mark is dragged along the timeline", async ({ page, request }) => {
+  await openDemo(page);
+  const pin = page.locator('.ruler [data-edit-id]').first();
+  const box = (await pin.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await marks(request))[0].start).toBeGreaterThan(1);
+  const start = (await marks(request))[0].start;
+  expect(Math.abs(start * 30 - Math.round(start * 30))).toBeLessThan(1e-6); // on a frame
+});
+
+test("a status is set in the inspector and filtered in the list", async ({ page, request }) => {
+  await openDemo(page);
+  await page.getByRole("button", { name: /^Edits/ }).click();
+  await page.locator(".edit-row", { hasText: "#2" }).click();
+  await page.locator(".insp-status").getByRole("radio", { name: "Done" }).click();
+  await expect.poll(async () => (await marks(request)).find((m) => m.ref === 2)?.status).toBe("done");
+  await expect(page.locator(".chat-actions .chip")).toHaveText("Attach 2 edits");
+  await page.locator(".edit-filter").getByRole("radio", { name: "Done 1" }).click();
+  await expect(page.locator(".edit-row")).toHaveCount(1);
+  await page.locator(".edit-filter").getByRole("radio", { name: "All 3" }).click();
+  await expect(page.locator(".edit-row")).toHaveCount(3);
+  // Back to open so the model gets it later.
+  await page.locator(".edit-row", { hasText: "#2" }).click();
+  await page.locator(".insp-status").getByRole("radio", { name: "Open" }).click();
+  await expect.poll(async () => (await marks(request)).find((m) => m.ref === 2)?.status).toBe("open");
+});
+
+test("the shortcuts list opens with ? and from the settings", async ({ page }) => {
+  await openDemo(page);
+  await page.keyboard.press("Shift+Slash");
+  const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Trim the in-out range")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Shortcuts" }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("the interface switches to Turkish and back", async ({ page }) => {
+  await openDemo(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("dialog", { name: "Settings" }).getByLabel("Language").selectOption("tr");
+  await expect(page.getByRole("dialog", { name: "Ayarlar" })).toBeVisible();
+  await page.getByRole("dialog", { name: "Ayarlar" }).getByLabel("Dil").selectOption("en");
+  await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("button", { name: "Settings" })).toBeVisible();
+});
+
+test("versions are listed and two of them compared", async ({ page }) => {
+  await openDemo(page);
+  await page.getByRole("button", { name: /^Versions/ }).click();
+  const rows = page.locator(".version-row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("v2");
+  await expect(rows.first()).toContainText("Shown");
+  await rows.nth(1).getByRole("button", { name: "Compare" }).click();
+  await expect(page.locator(".player-stage.compare .pane")).toHaveCount(2);
+  await expect(page.locator(".pane-label.b")).toHaveText("B · v1");
+  await page.getByRole("button", { name: "Compare", exact: true }).first().click();
+  await expect(page.locator(".player-stage.compare")).toHaveCount(0);
+  await rows.nth(1).getByRole("button", { name: "Open" }).click();
+  await expect(page.locator(".version-select select").first()).toHaveValue("v1");
+});
+
+test("a render is exported for WhatsApp with its loudness", async ({ page }) => {
+  await openDemo(page);
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Export" });
+  await expect(dialog.locator(".kv .v")).toHaveText(/-?\d+(\.\d)? LUFS/, { timeout: 20_000 });
+  await dialog.getByRole("radio", { name: /WhatsApp/ }).click();
+  await dialog.getByRole("button", { name: "Export", exact: true }).click();
+  const result = dialog.locator(".export-result");
+  await expect(result).toContainText("Ready", { timeout: 45_000 });
+  await expect(result).toContainText("-16 LUFS");
+  await expect(result.getByRole("link", { name: "Download" })).toHaveAttribute("href", /exports\/v2-whatsapp\.mp4$/);
+  expect(fs.existsSync(path.join(DEMO, "exports", "v2-whatsapp.mp4"))).toBe(true);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: /^Versions/ }).click();
+  await expect(page.locator(".version-row").first().locator(".version-exports")).toContainText("WhatsApp");
+});
+
+test("files are uploaded into the project", async ({ page }) => {
+  await openDemo(page);
+  await page.getByRole("button", { name: /^Assets/ }).click();
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const input = page.getByTestId("asset-input");
+  await input.setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: png });
+  await expect(page.locator(".asset-tools")).toContainText("1 file added to assets");
+  await input.setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: png });
+  await expect(page.locator(".asset-thumb")).toHaveCount(2);
+  expect(fs.existsSync(path.join(DEMO, "assets", "logo.png"))).toBe(true);
+  expect(fs.existsSync(path.join(DEMO, "assets", "logo-2.png"))).toBe(true);
+});
+
+test("a text clip is changed in the source and the change undone", async ({ page }) => {
+  await openDemo(page);
+  await page.locator('[data-clip-id="title"]').click();
+  const box = page.locator(".insp-box");
+  await box.locator(".clip-edit textarea").fill("Hello from e2e");
+  await box.getByRole("button", { name: "Save text" }).click();
+  await expect(box).toContainText("Saved in the source");
+  expect(fs.readFileSync(path.join(DEMO, "index.html"), "utf8")).toContain(">Hello from e2e<");
+  await box.getByRole("button", { name: "Undo" }).click();
+  await expect(box).toContainText("Change undone");
+  expect(fs.readFileSync(path.join(DEMO, "index.html"), "utf8")).toContain(">Hello<");
+});
+
+test("a dragged clip becomes a note for Claude", async ({ page, request }) => {
+  await openDemo(page);
+  const clip = page.locator('[data-clip-id="outro"]');
+  const box = (await clip.boundingBox())!;
+  await page.mouse.move(box.x + 30, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 60, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator(".timeline-toolbar")).toContainText("Added to the edit list for Claude.");
+  await expect.poll(async () => (await marks(request)).find((m) => m.ref === 4)?.note ?? "").toMatch(/^Move caption "outro" to /);
+});
+
+test("Claude gets the open marks, asks before a command and reports them done", async ({ page, request }) => {
+  await openDemo(page);
+  await expect(page.locator(".chat-actions .chip")).toHaveText("Attach 4 edits");
+  await page.locator(".composer textarea").fill("Please carry these out");
+  await page.getByRole("button", { name: "Send" }).click();
+
+  await expect.poll(async () => (await marks(request)).filter((m) => m.status === "sent").length).toBe(4);
+  const card = page.locator(".permission-card");
+  await expect(card).toContainText("rm -rf out", { timeout: 30_000 });
+  await card.getByRole("button", { name: "Deny" }).click();
+
+  await expect(page.locator(".msg.assistant").last()).toContainText("Marked #1, #2, #3, #4 done.", { timeout: 30_000 });
+  await expect(page.locator(".turn-status").last()).toContainText("Done");
+  await expect(page.locator(".pill.usage")).toHaveText(/^\$0\.\d\d$/);
+  expect((await marks(request)).every((m) => m.status === "done" && m.doneNote === "Done in the test")).toBe(true);
+
+  await page.getByRole("button", { name: /^Edits/ }).click();
+  await expect(page.locator(".edit-filter").getByRole("radio", { name: "Done 4" })).toBeVisible();
+  await expect(page.locator(".edit-done-note").first()).toHaveText("Done in the test");
+  await expect(page.locator(".chat-actions .chip")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Copy for Claude" })).toBeDisabled();
+});
+
+test("the chat starts over and keeps the project cost", async ({ page }) => {
+  await openDemo(page);
+  const cost = await page.locator(".pill.usage").innerText();
+  await page.getByRole("button", { name: "New chat" }).click();
+  await page.locator(".chat-confirm").getByRole("button", { name: "New chat" }).click();
+  await expect(page.locator(".turn")).toHaveCount(0);
+  await expect(page.locator(".pill.usage")).toHaveText(cost);
+});
+
+test("the sample project opens with its marks and a first render queued", async ({ page, request }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New project" }).click();
+  await page.getByRole("dialog", { name: "New project" }).getByRole("button", { name: "Open the sample project" }).click();
+  await expect(page.locator(".topbar .title")).toHaveText("Sample project");
+  await page.getByRole("button", { name: /^Edits/ }).click();
+  await expect(page.locator(".edit-row")).toHaveCount(3);
+  // The render needs the HyperFrames CLI and a browser download; stop it, the test is about the start.
+  const pill = page.locator(".job-pill");
+  await expect(pill).toBeVisible();
+  await pill.getByRole("button", { name: "Cancel render" }).click();
+  await expect(pill).toBeHidden({ timeout: 20_000 });
+  const jobs = (await (await request.get("/api/jobs?project=sample-project")).json()) as { status: string }[];
+  expect(jobs.at(-1)?.status).toBe("canceled");
+});

@@ -8,8 +8,9 @@ import { t, type MessageKey } from "../i18n";
 import { Modal } from "../ui/Modal";
 import { Segmented } from "../ui/Segmented";
 import { SettingsModal } from "../ui/SettingsModal";
+import { ShortcutsModal } from "../ui/ShortcutsModal";
 
-type Dialog = "settings" | "import" | "create" | null;
+type Dialog = "settings" | "import" | "create" | "shortcuts" | null;
 
 export function Projects() {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
@@ -24,6 +25,18 @@ export function Projects() {
   }, []);
 
   useEffect(load, [load]);
+
+  const [sampleBusy, setSampleBusy] = useState(false);
+  const openSample = async () => {
+    setSampleBusy(true);
+    setError(null);
+    try {
+      opened((await api.createSample()).project.id);
+    } catch (e) {
+      setError((e as Error).message);
+      setSampleBusy(false);
+    }
+  };
 
   const close = () => setDialog(null);
   const opened = (id: string) => {
@@ -62,6 +75,9 @@ export function Projects() {
             <Logo size={44} />
             <div className="empty-title">{t("projects.empty")}</div>
             <div className="row-gap">
+              <button className="btn" disabled={sampleBusy} onClick={() => void openSample()}>
+                {sampleBusy ? t("projects.sampleBusy") : t("projects.sample")}
+              </button>
               <button className="btn" onClick={() => setDialog("import")}>
                 {t("projects.import")}
               </button>
@@ -76,9 +92,10 @@ export function Projects() {
         </div>
       </main>
 
-      {dialog === "settings" && <SettingsModal onClose={close} />}
+      {dialog === "settings" && <SettingsModal onClose={close} onShortcuts={() => setDialog("shortcuts")} />}
+      {dialog === "shortcuts" && <ShortcutsModal onClose={close} />}
       {dialog === "import" && <ImportModal onClose={close} onDone={opened} />}
-      {dialog === "create" && <CreateModal onClose={close} onDone={opened} />}
+      {dialog === "create" && <CreateModal onClose={close} onDone={opened} onSample={() => void openSample()} />}
     </div>
   );
 }
@@ -184,7 +201,7 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: (id: st
   );
 }
 
-function CreateModal({ onClose, onDone }: { onClose: () => void; onDone: (id: string) => void }) {
+function CreateModal({ onClose, onDone, onSample }: { onClose: () => void; onDone: (id: string) => void; onSample: () => void }) {
   const [name, setName] = useState("");
   const [engine, setEngine] = useState<NewEngine>("remotion");
   const [format, setFormat] = useState<NewFormat>("portrait");
@@ -247,6 +264,10 @@ function CreateModal({ onClose, onDone }: { onClose: () => void; onDone: (id: st
         </div>
         {error && <div className="error-box">{error}</div>}
         <div className="form-actions">
+          <button type="button" className="btn ghost" disabled={busy} onClick={onSample}>
+            {t("projects.sample")}
+          </button>
+          <div className="spacer" />
           <button type="submit" className="btn primary" disabled={busy || !name.trim()}>
             {busy ? t("create.creating") : t("create.submit")}
           </button>

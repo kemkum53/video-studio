@@ -18,7 +18,7 @@ export function makeEdit(
   renderId: string | null,
 ): EditItem {
   const now = new Date().toISOString();
-  return { id: newEditId(), ref, kind, start, end, note: "", renderId, createdAt: now, updatedAt: now };
+  return { id: newEditId(), ref, kind, start, end, note: "", renderId, createdAt: now, updatedAt: now, status: "open", statusAt: now };
 }
 
 // How a mark is named everywhere: on the timeline, in lists and in the brief.

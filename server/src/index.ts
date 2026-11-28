@@ -1,17 +1,22 @@
+import { createWriteStream } from "node:fs";
+import fs from "node:fs/promises";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
 import { DATA_DIR, HOST, PORT, WEB_DIST } from "./config.js";
 import { preflight } from "./preflight.js";
-import { isFile, isInside } from "./fsutil.js";
-import { frame, peaks, probe } from "./media.js";
+import { freeFileName, isFile, isInside, safeFileName, toPosix } from "./fsutil.js";
+import { frame, loudness, peaks, probe } from "./media.js";
 import { adapterFor, detail, findRender, NotFound, requireEntry, summary, timeline } from "./projects.js";
 import { ImportError, importProject, listEntries, unlinkProject } from "./registry.js";
-import { CreateError, createProject } from "./create.js";
-import { cancelJob, compositions, enqueue, listJobs, RenderError, subscribeJobs } from "./render.js";
+import { CreateError, createProject, createSample } from "./create.js";
+import { cancelJob, compositions, enqueue, enqueueExport, listJobs, RenderError, subscribeJobs } from "./render.js";
 import { InvalidEdits, readEdits, writeEdits } from "./edits.js";
+import { ExportError, listExports } from "./exporter.js";
 import {
   answerPermission,
+  renderOrigins,
   AgentBusy,
   AgentNotConfigured,
   broadcastState,
@@ -24,7 +29,7 @@ import {
   testProvider,
 } from "./agent.js";
 import { deleteProvider, InvalidSettings, setActiveProvider, settingsView, upsertProvider } from "./settings.js";
-import type { ProviderInput } from "../../shared/contract.js";
+import type { ProviderInput, VersionInfo } from "../../shared/contract.js";
 import { listSnapshots, restoreSnapshot, SnapshotNotFound, takeSnapshot } from "./snapshots.js";
 
 const problems = preflight();
@@ -42,6 +47,7 @@ app.setErrorHandler((err, _req, reply) => {
   if (err instanceof NotFound) return reply.code(404).send({ error: "not_found", message: err.message });
   if (err instanceof ImportError) return reply.code(400).send({ error: err.code, message: err.message });
   if (err instanceof RenderError) return reply.code(400).send({ error: "render", message: err.message });
+  if (err instanceof ExportError) return reply.code(400).send({ error: "export", message: err.message });
   if (err instanceof CreateError) {
     return reply.code(err.code === "invalid" ? 400 : 502).send({ error: err.code, message: err.message });
   }
@@ -80,6 +86,13 @@ app.post<{ Body: { path?: string; mode?: string } }>("/api/projects/import", asy
   const mode = req.body?.mode === "link" ? "link" : "copy";
   const { entry, created } = await importProject(dir, mode);
   return reply.code(created ? 201 : 200).send({ created, project: await summary(entry) });
+});
+
+// The sample project, with a first draft render queued so there is something to watch.
+app.post<{ Body: { lang?: unknown } }>("/api/projects/sample", async (req, reply) => {
+  const entry = await createSample(req.body?.lang === "tr" ? "tr" : "en");
+  await enqueue(entry.id, { quality: "draft", requestedBy: "user" }).catch(() => undefined);
+  return reply.code(201).send({ created: true, project: await summary(entry) });
 });
 
 app.post<{ Body: { name?: unknown; engine?: unknown; format?: unknown } }>("/api/projects", async (req, reply) => {
@@ -212,6 +225,80 @@ app.get("/api/jobs/stream", async (req, reply) => {
   });
 });
 
+// ---------- exports ----------
+
+app.get<{ Params: { id: string } }>("/api/projects/:id/exports", async (req) => listExports(await requireEntry(req.params.id)));
+
+app.post<{ Params: { id: string }; Body: { preset?: unknown; renderId?: unknown } }>(
+  "/api/projects/:id/exports",
+  async (req, reply) => {
+    const job = await enqueueExport(req.params.id, { ...req.body, requestedBy: "user" });
+    return reply.code(202).send(job);
+  },
+);
+
+app.get<{ Params: { id: string }; Querystring: { render?: string } }>("/api/projects/:id/loudness", async (req, reply) => {
+  const entry = await requireEntry(req.params.id);
+  const render = await findRender(entry, req.query.render);
+  if (!render) return reply.code(404).send({ error: "no_render", message: "project has no render" });
+  return loudness(render.absPath);
+});
+
+// ---------- version history ----------
+
+app.get<{ Params: { id: string } }>("/api/projects/:id/versions", async (req) => {
+  const entry = await requireEntry(req.params.id);
+  const [d, origins, exportsList, edits] = await Promise.all([
+    detail(entry.id),
+    renderOrigins(entry.id),
+    listExports(entry),
+    readEdits(entry.id),
+  ]);
+  return d.renders.map((r): VersionInfo => {
+    const o = origins.get(r.id);
+    return {
+      renderId: r.id,
+      prompt: o?.text ?? null,
+      promptAt: o?.at ?? null,
+      edits: o?.edits ?? 0,
+      marksOn: edits.items.filter((e) => e.renderId === r.id).length,
+      doneRefs: edits.items.filter((e) => e.status === "done" && e.doneIn === r.id).map((e) => e.ref),
+      exports: exportsList.filter((x) => x.renderId === r.id),
+    };
+  });
+});
+
+// ---------- uploads ----------
+
+// The raw file is the body; its name comes in the query. It lands in the engine's asset folder.
+app.addContentTypeParser("application/octet-stream", (_req, payload, done) => done(null, payload));
+
+const UPLOAD_LIMIT = 2 * 1024 ** 3;
+
+app.post<{ Params: { id: string }; Querystring: { name?: string } }>(
+  "/api/projects/:id/assets",
+  { bodyLimit: UPLOAD_LIMIT },
+  async (req, reply) => {
+    const entry = await requireEntry(req.params.id);
+    const name = safeFileName(req.query.name ?? "");
+    if (!name) return reply.code(400).send({ error: "bad_request", message: "a file name is required" });
+    const dir = path.join(entry.path, adapterFor(entry).assetDir);
+    await fs.mkdir(dir, { recursive: true });
+    const target = await freeFileName(dir, name);
+    const tmp = `${target}.part`;
+    try {
+      await pipeline(req.body as NodeJS.ReadableStream, createWriteStream(tmp));
+      await fs.rename(tmp, target);
+    } catch (err) {
+      await fs.rm(tmp, { force: true }).catch(() => undefined);
+      throw err;
+    }
+    const st = await fs.stat(target);
+    const rel = toPosix(path.relative(entry.path, target));
+    return reply.code(201).send({ path: rel, sizeBytes: st.size });
+  },
+);
+
 // ---------- agent chat ----------
 
 app.get<{ Params: { id: string } }>("/api/projects/:id/chat", async (req) => {
@@ -238,13 +325,16 @@ app.get<{ Params: { id: string } }>("/api/projects/:id/chat/stream", async (req,
   });
 });
 
-app.post<{ Params: { id: string }; Body: { text?: string; brief?: string; lang?: string } }>(
+app.post<{ Params: { id: string }; Body: { text?: string; brief?: string; lang?: string; editRefs?: unknown } }>(
   "/api/projects/:id/chat",
   async (req, reply) => {
     const text = (req.body?.text ?? "").trim();
     const brief = req.body?.brief?.trim() || undefined;
     if (!text && !brief) return reply.code(400).send({ error: "text_required", message: "text is required" });
-    await send(req.params.id, text, brief, req.body?.lang === "tr" ? "tr" : "en");
+    const refs = Array.isArray(req.body?.editRefs)
+      ? req.body.editRefs.filter((r): r is number => Number.isInteger(r) && (r as number) > 0)
+      : [];
+    await send(req.params.id, text, brief, req.body?.lang === "tr" ? "tr" : "en", refs);
     return reply.code(202).send({ ok: true });
   },
 );

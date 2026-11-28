@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { EditItem, EditKind, ProjectDetail, Timeline as TimelineData } from "../../../shared/contract";
+import type { Clip, EditItem, EditKind, EditStatus, ProjectDetail, Timeline as TimelineData, Track } from "../../../shared/contract";
+import { moveInstruction } from "./ClipEdit";
 import { api } from "../api";
 import { navigate } from "../App";
 import { date, timecode } from "../format";
@@ -10,6 +11,9 @@ import { t } from "../i18n";
 import { AssetsPanel, EditsPanel, Inspector } from "./Panels";
 import { ChatPanel } from "./Chat";
 import { SettingsModal } from "../ui/SettingsModal";
+import { ShortcutsModal } from "../ui/ShortcutsModal";
+import { VersionsPanel } from "./Versions";
+import { ExportDialog } from "./ExportDialog";
 import { Player } from "./Player";
 import { clampZoom, sceneName, Timeline, ZOOM_STEP, ZOOM_STEP_FINE, type TimelineHandle } from "./Timeline";
 import { Transport } from "./Transport";
@@ -33,10 +37,11 @@ export function Editor({ projectId }: { projectId: string }) {
   const [edits, setEdits] = useState<EditItem[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [inOut, setInOut] = useState<InOut>({ in: null, out: null });
-  const [leftTab, setLeftTab] = useState<"assets" | "edits">("assets");
+  const [leftTab, setLeftTab] = useState<"assets" | "edits" | "versions">("assets");
+  const [dialog, setDialog] = useState<"settings" | "shortcuts" | "export" | null>(null);
+  const [versionsKey, setVersionsKey] = useState(0);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [focusEditId, setFocusEditId] = useState<string | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [toolHint, setToolHint] = useState<string | null>(null);
   const hintTimer = useRef<number | null>(null);
   const [skipTrims, setSkipTrims] = useState(true);
@@ -105,12 +110,13 @@ export function Editor({ projectId }: { projectId: string }) {
       .catch((e: Error) => setSaveError(e.message));
   }, [projectId]);
 
+  // save: false for changes the server already has (statuses it set itself).
   const updateEdits = useCallback(
-    (fn: (list: EditItem[]) => EditItem[]) => {
+    (fn: (list: EditItem[]) => EditItem[], save = true) => {
       setEdits((prev) => {
         const next = fn(prev).sort((a, b) => a.start - b.start);
         latestEdits.current = next;
-        if (editsLoaded.current) {
+        if (save && editsLoaded.current) {
           if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
           saveTimer.current = window.setTimeout(flushSave, SAVE_DELAY);
         }
@@ -273,16 +279,74 @@ export function Editor({ projectId }: { projectId: string }) {
     [updateEdits],
   );
 
+  const moveEdit = useCallback(
+    (id: string, start: number, end: number | undefined) =>
+      updateEdits((list) => list.map((e) => (e.id === id ? { ...e, start, end, updatedAt: new Date().toISOString() } : e))),
+    [updateEdits],
+  );
+
+  // A dragged clip does not move in the source here: its new place becomes a note for Claude.
+  const moveClip = useCallback(
+    (clip: Clip, track: Track, start: number) => {
+      const s = Math.round(start * fps);
+      const len = Math.round((clip.end - clip.start) * fps);
+      addInstruction(clip.start, clip.end, moveInstruction(clip, track, fps, s, s + len));
+      showHint(t("clipEdit.noteAdded"));
+    },
+    [fps, addInstruction, showHint],
+  );
+
   const setEditNote = useCallback(
     (id: string, note: string) =>
       updateEdits((list) => list.map((e) => (e.id === id ? { ...e, note, updatedAt: new Date().toISOString() } : e))),
     [updateEdits],
   );
 
-  const briefText = useCallback(
-    () => (detail && edits.length ? buildBrief({ project: detail.project, render, fps, scenes, edits }) : null),
-    [detail, render, fps, scenes, edits],
+  // Status changes from the server (a message sent the marks, Claude reported them done).
+  // The later change wins, as on the server.
+  const mergeStatuses = useCallback(
+    (server: EditItem[]) => {
+      const byId = new Map(server.map((e) => [e.id, e]));
+      updateEdits((list) =>
+        list.map((e) => {
+          const x = byId.get(e.id);
+          return x && x.statusAt > e.statusAt
+            ? { ...e, status: x.status, statusAt: x.statusAt, doneNote: x.doneNote, doneIn: x.doneIn }
+            : e;
+        }),
+        false,
+      );
+      setVersionsKey((k) => k + 1);
+    },
+    [updateEdits],
   );
+
+  const setEditStatus = useCallback(
+    (id: string, status: EditStatus) =>
+      updateEdits((list) =>
+        list.map((e) =>
+          e.id === id
+            ? {
+                ...e,
+                status,
+                statusAt: new Date().toISOString(),
+                doneNote: status === "done" ? e.doneNote : undefined,
+                doneIn: status === "done" ? e.doneIn : undefined,
+              }
+            : e,
+        ),
+      ),
+    [updateEdits],
+  );
+
+  // Only open marks go to Claude; sent and done ones stay in the list for reference.
+  const openEdits = useMemo(() => edits.filter((e) => e.status === "open"), [edits]);
+  const briefText = useCallback(() => {
+    if (!detail || !openEdits.length) return null;
+    // Save first so the server reads the same marks it is told to send.
+    if (saveTimer.current !== null) flushSave();
+    return { text: buildBrief({ project: detail.project, render, fps, scenes, edits: openEdits }), refs: openEdits.map((e) => e.ref) };
+  }, [detail, render, fps, scenes, openEdits, flushSave]);
 
   // After an agent turn or a restore: re-read renders and the timeline.
   const reloadDetail = useCallback(
@@ -292,6 +356,7 @@ export function Editor({ projectId }: { projectId: string }) {
         .then((d) => {
           setDetail(d);
           setRenderId((cur) => (selectId && d.renders.some((r) => r.id === selectId) ? selectId : cur));
+          setVersionsKey((k) => k + 1);
         })
         .catch((e: Error) => setError(e.message));
     },
@@ -301,12 +366,12 @@ export function Editor({ projectId }: { projectId: string }) {
   const copyBrief = useCallback(async () => {
     if (!detail) return false;
     try {
-      await navigator.clipboard.writeText(buildBrief({ project: detail.project, render, fps, scenes, edits }));
+      await navigator.clipboard.writeText(buildBrief({ project: detail.project, render, fps, scenes, edits: openEdits }));
       return true;
     } catch {
       return false;
     }
-  }, [detail, render, fps, scenes, edits]);
+  }, [detail, render, fps, scenes, openEdits]);
 
   const copyTimecode = useCallback(
     (time: number) => {
@@ -505,6 +570,12 @@ export function Editor({ projectId }: { projectId: string }) {
         return;
       }
 
+      if (e.key === "?") {
+        e.preventDefault();
+        setDialog("shortcuts");
+        return;
+      }
+
       const step = Math.round(controller.fps);
       // Turkish layouts: the key labelled I types "ı", Shift+i types "İ".
       const raw = e.key === "ı" || e.key === "İ" ? "i" : e.key;
@@ -620,6 +691,11 @@ export function Editor({ projectId }: { projectId: string }) {
         <div className="spacer" />
         <RenderControl projectId={projectId} onOpenRender={(id) => reloadDetail(id)} />
         {detail.renders.length > 0 && (
+          <button className="btn" onClick={() => setDialog("export")}>
+            {t("export.button")}
+          </button>
+        )}
+        {detail.renders.length > 0 && (
           <label className="version-select">
             <span className="muted small">{compare ? "A" : t("editor.version")}</span>
             <select value={renderId ?? ""} onChange={(e) => setRenderId(e.target.value)}>
@@ -650,7 +726,10 @@ export function Editor({ projectId }: { projectId: string }) {
             </select>
           </label>
         )}
-        <button className="btn ghost" onClick={() => setSettingsOpen(true)}>
+        <button className="btn ghost icon-only" title={t("shortcuts.title")} aria-label={t("shortcuts.title")} onClick={() => setDialog("shortcuts")}>
+          ?
+        </button>
+        <button className="btn ghost" onClick={() => setDialog("settings")}>
           {t("common.settings")}
         </button>
       </header>
@@ -662,11 +741,30 @@ export function Editor({ projectId }: { projectId: string }) {
               {t("editor.assets")}
             </button>
             <button className={leftTab === "edits" ? "on" : ""} onClick={() => setLeftTab("edits")}>
-              {t("editor.edits")} {edits.length > 0 && <span className="count">{edits.length}</span>}
+              {t("editor.edits")} {openEdits.length > 0 && <span className="count">{openEdits.length}</span>}
+            </button>
+            <button className={leftTab === "versions" ? "on" : ""} onClick={() => setLeftTab("versions")}>
+              {t("editor.versions")} {detail.renders.length > 0 && <span className="count muted-count">{detail.renders.length}</span>}
             </button>
           </div>
           {leftTab === "assets" ? (
-            <AssetsPanel assets={detail.assets} selection={selection} onSelect={setSelection} />
+            <AssetsPanel
+              projectId={projectId}
+              assets={detail.assets}
+              selection={selection}
+              onSelect={setSelection}
+              onUploaded={() => reloadDetail()}
+            />
+          ) : leftTab === "versions" ? (
+            <VersionsPanel
+              projectId={projectId}
+              renders={detail.renders}
+              shownId={renderId}
+              compareId={compare?.id ?? null}
+              refreshKey={versionsKey}
+              onOpen={(id) => setRenderId(id)}
+              onCompare={(id) => setCompareId(id)}
+            />
           ) : (
             <EditsPanel
               edits={edits}
@@ -700,6 +798,7 @@ export function Editor({ projectId }: { projectId: string }) {
                 edits={edits}
                 onEditNote={setEditNote}
                 onDeleteEdit={deleteEdit}
+                onEditStatus={setEditStatus}
                 focusEditId={focusEditId}
                 onSourceChanged={() => reloadDetail()}
                 onInstruction={addInstruction}
@@ -733,16 +832,27 @@ export function Editor({ projectId }: { projectId: string }) {
       <aside className="right">
         <ChatPanel
           projectId={projectId}
-          pendingEdits={edits.length}
+          pendingEdits={openEdits.length}
           buildBrief={briefText}
+          onEditsChanged={mergeStatuses}
           onTurnEnd={(ids) => reloadDetail(ids[0])}
           onOpenRender={(id) => reloadDetail(id)}
           onRestored={() => reloadDetail()}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => setDialog("settings")}
         />
       </aside>
 
-      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+      {dialog === "settings" && <SettingsModal onClose={() => setDialog(null)} onShortcuts={() => setDialog("shortcuts")} />}
+      {dialog === "shortcuts" && <ShortcutsModal onClose={() => setDialog(null)} />}
+      {dialog === "export" && (
+        <ExportDialog
+          projectId={projectId}
+          renders={detail.renders}
+          initialRender={renderId}
+          onClose={() => setDialog(null)}
+          onExported={() => setVersionsKey((k) => k + 1)}
+        />
+      )}
 
       <section className="bottom" ref={timelineHost}>
         {timeline && pxPerSec !== null ? (
@@ -761,6 +871,8 @@ export function Editor({ projectId }: { projectId: string }) {
             handleRef={timelineApi}
             trackScale={trackScale}
             onTrackScale={setTrackScale}
+            onMoveEdit={moveEdit}
+            onMoveClip={moveClip}
             tools={
               <MarkTools
                 hasIn={inOut.in !== null || inOut.out !== null}

@@ -6,3 +6,6 @@ projects/
 server.log
 web.log
 .env
+e2e/.run/
+test-results/
+playwright-report/

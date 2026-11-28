@@ -23,8 +23,10 @@ function timecode(frameNo: number, fps: number): string {
   return `${pad(Math.floor(total / 3600))}:${pad(Math.floor(total / 60) % 60)}:${pad(total % 60)}:${pad(ff)}`;
 }
 
-export async function briefFrames(entry: RegistryEntry): Promise<BriefFrame[]> {
-  const { items } = await readEdits(entry.id);
+// Frames of the marks with these numbers; all marks when none are given.
+export async function briefFrames(entry: RegistryEntry, refs: number[] = []): Promise<BriefFrame[]> {
+  const wanted = new Set(refs);
+  const items = (await readEdits(entry.id)).items.filter((e) => !wanted.size || wanted.has(e.ref));
   const out: BriefFrame[] = [];
   // Most recent marks first when there are more than fit.
   const ordered = [...items].sort((a, b) => a.ref - b.ref);

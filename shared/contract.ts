@@ -116,6 +116,9 @@ export interface ProjectDetail {
 
 export type EditKind = "marker" | "cut" | "trim" | "note";
 
+// open: not given to Claude yet. sent: in a message, not confirmed. done: carried out.
+export type EditStatus = "open" | "sent" | "done";
+
 export interface EditItem {
   id: string;
   ref: number; // short number shown as #ref; never reused within a project
@@ -126,6 +129,10 @@ export interface EditItem {
   renderId: string | null; // render the mark was placed on
   createdAt: string;
   updatedAt: string;
+  status: EditStatus;
+  statusAt: string; // when the status last changed; the later change wins when two writers meet
+  doneNote?: string; // what Claude said it did
+  doneIn?: string; // render id that carries the change
 }
 
 export interface EditList {
@@ -160,6 +167,9 @@ export type ChatItem =
       turns: number;
       message?: string;
       newRenders?: string[]; // render ids that appeared during the turn
+      costUsd?: number; // as reported by the SDK for the turn
+      inputTokens?: number; // including cache reads and writes
+      outputTokens?: number;
     }
   | { id: string; kind: "error"; at: string; message: string };
 
@@ -167,6 +177,15 @@ export interface ChatState {
   running: boolean;
   provider: { name: string; model: string } | null; // active provider, null when none is set up
   items: ChatItem[];
+  usage: ProjectUsage;
+}
+
+// Totals over every conversation of a project, including archived ones.
+export interface ProjectUsage {
+  costUsd: number;
+  inputTokens: number;
+  outputTokens: number;
+  turns: number;
 }
 
 // Server-sent events on /api/projects/:id/chat/stream.
@@ -179,7 +198,9 @@ export type ChatEvent =
   | { type: "delta"; id: string; text: string } // appended to an assistant item
   | { type: "tool_error"; id: string }
   | { type: "running"; running: boolean }
-  | { type: "permission"; id: string; status: PermissionStatus };
+  | { type: "permission"; id: string; status: PermissionStatus }
+  | { type: "usage"; usage: ProjectUsage }
+  | { type: "edits"; items: EditItem[] }; // statuses changed on the server (sent, done)
 
 export interface SnapshotInfo {
   id: string;
@@ -242,11 +263,14 @@ export interface RenderJob {
   id: string;
   projectId: string;
   projectName: string;
+  kind: "render" | "export";
   quality: RenderQuality;
   composition: string | null;
+  exportPreset: ExportPresetId | null; // set for exports
+  sourceRender: string | null; // render an export is made from
   requestedBy: "user" | "agent";
   status: JobStatus;
-  phase: "install" | "render" | "timeline" | null;
+  phase: "install" | "render" | "timeline" | "measure" | "encode" | null;
   progress: number; // 0..1 of the render step
   renderId: string | null; // set once the plan is made
   error: string | null;
@@ -257,3 +281,38 @@ export interface RenderJob {
 }
 
 export type JobEvent = { type: "jobs"; jobs: RenderJob[] } | { type: "job"; job: RenderJob };
+
+// ---------- exports ----------
+// A finished render re-encoded for a platform: size, bitrate and loudness. Written to
+// <project>/exports/, never over a render.
+
+export type ExportPresetId = "vertical" | "youtube" | "whatsapp";
+
+export interface ExportInfo {
+  file: string; // file name inside exports/
+  url: string;
+  preset: ExportPresetId;
+  renderId: string;
+  sizeBytes: number;
+  width: number;
+  height: number;
+  lufsBefore: number | null; // integrated loudness of the render
+  lufsAfter: number | null; // of the export
+  createdAt: string;
+}
+
+// One render with what led to it and what came out of it, for the version history.
+export interface VersionInfo {
+  renderId: string;
+  prompt: string | null; // the chat message whose turn produced it
+  promptAt: string | null;
+  edits: number; // marks sent with that message
+  marksOn: number; // marks placed while watching this render
+  doneRefs: number[]; // marks Claude reported done in this render
+  exports: ExportInfo[];
+}
+
+export interface Loudness {
+  lufs: number | null; // null when the render has no sound
+  truePeak: number | null;
+}

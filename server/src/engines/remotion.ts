@@ -23,6 +23,7 @@ async function usesRemotion(projectDir: string): Promise<boolean> {
 export const remotion: EngineAdapter = {
   id: "remotion",
   label: "Remotion",
+  assetDir: "public",
   detect: usesRemotion,
   async listRenders(projectDir) {
     const dir = path.join(projectDir, "out");

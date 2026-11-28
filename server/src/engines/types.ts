@@ -28,6 +28,7 @@ export interface EngineTimeline {
 export interface EngineAdapter {
   id: string;
   label: string;
+  assetDir: string; // where files the user uploads go, relative to the project folder
   detect(projectDir: string): Promise<boolean>;
   listRenders(projectDir: string): Promise<RenderFile[]>;
   readTimeline(projectDir: string): Promise<EngineTimeline>;

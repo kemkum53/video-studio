@@ -11,9 +11,13 @@
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
     "build": "npm run build -w web",
     "start": "npm run build -w web && npm run start -w server",
-    "test": "npm test -w server"
+    "test": "npm test -w server",
+    "e2e": "npm run build -w web && playwright test"
   },
   "engines": {
     "node": ">=22.12"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
   }
 }

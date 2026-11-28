@@ -36,6 +36,17 @@ const TRACK_NAME: Record<Track["kind"], string> = {
   caption: "caption",
 };
 
+// The note Claude gets for a new clip timing, in frames of the project rate.
+export function moveInstruction(clip: Clip, track: Track, fps: number, startFrame: number, endFrame: number): string {
+  const what = `${TRACK_NAME[track.kind]} "${clip.label}"`;
+  const f0 = Math.round(clip.start * fps);
+  const f1 = Math.round(clip.end * fps);
+  return (
+    `Move ${what} to ${timecode(startFrame, fps)}-${timecode(endFrame, fps)} (now ${timecode(f0, fps)}-${timecode(f1, fps)}). ` +
+    "Keep animations, sounds and captions tied to it in step."
+  );
+}
+
 export function ClipEdit({ projectId, clip, track, fps, onSourceChanged, onInstruction }: Props) {
   const f0 = Math.round(clip.start * fps);
   const f1 = Math.round(clip.end * fps);
@@ -89,12 +100,7 @@ export function ClipEdit({ projectId, clip, track, fps, onSourceChanged, onInstr
   const saveTiming = () => {
     if (s === null || e === null) return;
     setError(null);
-    onInstruction(
-      clip.start,
-      clip.end,
-      `Move ${what} to ${timecode(s, fps)}-${timecode(e, fps)} (now ${timecode(f0, fps)}-${timecode(f1, fps)}). ` +
-        "Keep animations, sounds and captions tied to it in step.",
-    );
+    onInstruction(clip.start, clip.end, moveInstruction(clip, track, fps, s, e));
     setNotice({ text: t("clipEdit.noteAdded") });
   };
 

@@ -53,3 +53,29 @@ export function isInside(parent: string, child: string): boolean {
 export function toPosix(p: string): string {
   return p.split(path.sep).join("/");
 }
+
+// A file name the user sent, reduced to its last part without characters Windows refuses.
+// Empty when nothing usable is left.
+export function safeFileName(raw: string): string {
+  const base = raw.split(/[\\/]/).pop() ?? "";
+  const clean = base
+    .replace(/[<>:"|?*\u0000-\u001f]/g, "")
+    .replace(/^\.+/, "")
+    .trim()
+    .slice(0, 120);
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(clean) ? "" : clean;
+}
+
+// The name itself when free, otherwise name-2.ext, name-3.ext, ...
+export async function freeFileName(dir: string, name: string): Promise<string> {
+  const ext = path.extname(name);
+  const stem = name.slice(0, name.length - ext.length);
+  for (let n = 1; ; n++) {
+    const candidate = path.join(dir, n === 1 ? name : `${stem}-${n}${ext}`);
+    try {
+      await fs.access(candidate);
+    } catch {
+      return candidate;
+    }
+  }
+}

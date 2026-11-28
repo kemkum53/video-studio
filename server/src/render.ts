@@ -2,8 +2,9 @@
 // uses every core). Jobs live in memory; the files they produce are the lasting result.
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
-import type { CompositionInfo, JobEvent, RenderJob, RenderQuality } from "../../shared/contract.js";
-import { adapterFor, requireEntry } from "./projects.js";
+import type { CompositionInfo, ExportInfo, JobEvent, RenderJob, RenderQuality } from "../../shared/contract.js";
+import { isPreset, runExport } from "./exporter.js";
+import { adapterFor, findRender, requireEntry } from "./projects.js";
 import { isFile } from "./fsutil.js";
 import { run } from "./proc.js";
 
@@ -54,8 +55,11 @@ export async function enqueue(
     id: randomUUID(),
     projectId,
     projectName: entry.name,
+    kind: "render",
     quality,
     composition,
+    exportPreset: null,
+    sourceRender: null,
     requestedBy: opts.requestedBy ?? "user",
     status: "queued",
     phase: null,
@@ -67,10 +71,53 @@ export async function enqueue(
     startedAt: null,
     finishedAt: null,
   };
+  return add(job);
+}
+
+export async function enqueueExport(
+  projectId: string,
+  opts: { preset?: unknown; renderId?: unknown; requestedBy?: "user" | "agent" },
+): Promise<RenderJob> {
+  const entry = await requireEntry(projectId);
+  if (!isPreset(opts.preset)) throw new RenderError(`unknown export preset: ${String(opts.preset)}`);
+  const render = await findRender(entry, typeof opts.renderId === "string" && opts.renderId ? opts.renderId : undefined);
+  if (!render) throw new RenderError("no render to export");
+  return add({
+    id: randomUUID(),
+    projectId,
+    projectName: entry.name,
+    kind: "export",
+    quality: "final",
+    composition: null,
+    exportPreset: opts.preset,
+    sourceRender: render.id,
+    requestedBy: opts.requestedBy ?? "user",
+    status: "queued",
+    phase: null,
+    progress: 0,
+    renderId: null,
+    error: null,
+    log: [],
+    createdAt: new Date().toISOString(),
+    startedAt: null,
+    finishedAt: null,
+  });
+}
+
+// Results of finished exports, for whoever waits on one.
+const exportResults = new Map<string, ExportInfo>();
+export function exportResult(jobId: string): ExportInfo | undefined {
+  return exportResults.get(jobId);
+}
+
+function add(job: RenderJob): RenderJob {
   jobs.push(job);
   // Forget old finished jobs.
   const finished = jobs.filter((j) => j.finishedAt);
-  for (const old of finished.slice(0, Math.max(0, finished.length - KEEP_FINISHED))) jobs.splice(jobs.indexOf(old), 1);
+  for (const old of finished.slice(0, Math.max(0, finished.length - KEEP_FINISHED))) {
+    jobs.splice(jobs.indexOf(old), 1);
+    exportResults.delete(old.id);
+  }
   emit(job);
   void pump();
   return { ...job };
@@ -148,6 +195,24 @@ async function runJob(job: RenderJob): Promise<void> {
 
   try {
     const entry = await requireEntry(job.projectId);
+    if (job.kind === "export") {
+      const res = await runExport(entry, job.sourceRender ?? "", job.exportPreset ?? "youtube", {
+        signal: abort.signal,
+        phase: (p) => {
+          job.phase = p;
+          emit(job);
+        },
+        log: (l) => addLog(job, l),
+        progress: (p) => {
+          job.progress = Math.max(job.progress, p);
+          throttled();
+        },
+      });
+      if (!res || abort.signal.aborted) return finish(job, "canceled", null);
+      exportResults.set(job.id, res);
+      job.renderId = res.file;
+      return finish(job, "done", null);
+    }
     const adapter = adapterFor(entry);
     const plan = await adapter.planRender(entry.path, {
       quality: job.quality,

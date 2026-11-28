@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { ChatEvent, ChatItem, ChatState, PermissionDecision, RenderJob } from "../../../shared/contract";
+import type { ChatEvent, ChatItem, ChatState, EditItem, PermissionDecision, ProjectUsage, RenderJob } from "../../../shared/contract";
 import { useJobs } from "../jobs";
 import { api, ApiError } from "../api";
 import { providerErrorText } from "../providerErrors";
@@ -9,7 +9,8 @@ import { fmtNumber, t, type MessageKey } from "../i18n";
 interface Props {
   projectId: string;
   pendingEdits: number;
-  buildBrief: () => string | null;
+  buildBrief: () => { text: string; refs: number[] } | null;
+  onEditsChanged: (items: EditItem[]) => void;
   onTurnEnd: (newRenders: string[]) => void;
   onOpenRender: (renderId: string) => void;
   onRestored: () => void;
@@ -32,7 +33,25 @@ const TOOL_KEY: Record<string, MessageKey> = {
   Task: "tool.Task",
   Agent: "tool.Task",
   mcp__studio__render: "tool.render",
+  mcp__studio__look: "tool.look",
+  mcp__studio__edits: "tool.edits",
+  mcp__studio__mark_edits_done: "tool.markDone",
+  mcp__studio__export: "tool.export",
 };
+
+const JOB_TOOLS = new Set(["mcp__studio__render", "mcp__studio__export"]);
+
+export function costText(usd: number): string {
+  return usd < 0.01 && usd > 0 ? "<$0.01" : "$" + fmtNumber(usd, 2, 2);
+}
+
+function usageTitle(u: ProjectUsage): string {
+  return t("chat.usageTitle", {
+    turns: u.turns,
+    input: fmtNumber(u.inputTokens, 0),
+    output: fmtNumber(u.outputTokens, 0),
+  });
+}
 
 function toolLabel(name: string): string {
   const key = TOOL_KEY[name];
@@ -54,6 +73,10 @@ function applyEvent(state: ChatState | null, e: ChatEvent): ChatState | null {
       };
     case "tool_error":
       return { ...state, items: state.items.map((i) => (i.id === e.id && i.kind === "tool" ? { ...i, error: true } : i)) };
+    case "usage":
+      return { ...state, usage: e.usage };
+    case "edits":
+      return state;
     case "permission":
       return {
         ...state,
@@ -69,7 +92,7 @@ function secondsText(ms: number): string {
 }
 
 export function ChatPanel(props: Props) {
-  const { projectId, pendingEdits, buildBrief, onTurnEnd, onOpenRender, onRestored, onOpenSettings } = props;
+  const { projectId, pendingEdits, buildBrief, onTurnEnd, onOpenRender, onRestored, onOpenSettings, onEditsChanged } = props;
   const [state, setState] = useState<ChatState | null>(null);
   const [text, setText] = useState("");
   const [attach, setAttach] = useState(true);
@@ -81,6 +104,8 @@ export function ChatPanel(props: Props) {
   const stick = useRef(true);
   const turnEnd = useRef(onTurnEnd);
   turnEnd.current = onTurnEnd;
+  const editsChanged = useRef(onEditsChanged);
+  editsChanged.current = onEditsChanged;
 
   // Live updates. EventSource reconnects by itself; every connect starts with a full state.
   useEffect(() => {
@@ -89,6 +114,7 @@ export function ChatPanel(props: Props) {
       const e = JSON.parse(m.data as string) as ChatEvent;
       setState((s) => applyEvent(s, e));
       if (e.type === "item" && e.item.kind === "result") turnEnd.current(e.item.newRenders ?? []);
+      if (e.type === "edits") editsChanged.current(e.items);
     };
     return () => es.close();
   }, [projectId]);
@@ -119,7 +145,7 @@ export function ChatPanel(props: Props) {
     setError(null);
     setNotice(null);
     try {
-      await api.sendChat(projectId, text.trim(), brief ?? undefined);
+      await api.sendChat(projectId, text.trim(), brief?.text, brief?.refs);
       setText("");
       stick.current = true;
     } catch (e) {
@@ -166,6 +192,11 @@ export function ChatPanel(props: Props) {
           </button>
         )}
         <div className="spacer" />
+        {state && state.usage.turns > 0 && (
+          <span className="pill usage" title={usageTitle(state.usage)}>
+            {costText(state.usage.costUsd)}
+          </span>
+        )}
         {running && (
           <button className="btn sm" onClick={() => void api.stopChat(projectId)}>
             {t("chat.stop")}
@@ -362,7 +393,7 @@ function TurnView({
   const { user, steps, answer, errors, result, pending } = turn;
   const tools = steps.filter((s) => s.kind === "tool").length;
   const open = stepsOpen ?? live;
-  const lastRenderStep = steps.findLastIndex((s) => s.kind === "tool" && s.name === "mcp__studio__render");
+  const lastRenderStep = steps.findLastIndex((s) => s.kind === "tool" && JOB_TOOLS.has(s.name));
   const hasStatus = live || result !== null;
 
   return (
@@ -396,6 +427,7 @@ function TurnView({
             {steps.length > 0 && <span className={`caret${open ? " open" : ""}`}>›</span>}
             <span>{statusText(result)}</span>
             {result && <span className="muted">· {secondsText(result.durationMs)}</span>}
+            {result?.costUsd !== undefined && <span className="muted">· {costText(result.costUsd)}</span>}
             {tools > 0 && <span className="muted">· {t("chat.steps", { n: tools })}</span>}
           </button>
         </div>
@@ -412,7 +444,7 @@ function TurnView({
             ) : s.kind === "tool" ? (
               <div key={s.id} className={`step tool${s.error ? " error" : ""}`}>
                 <span className="tool-name">{toolLabel(s.name)}</span>
-                {s.name === "mcp__studio__render" && live && renderJob && i === lastRenderStep ? (
+                {JOB_TOOLS.has(s.name) && live && renderJob && i === lastRenderStep ? (
                   <span className="step-progress">
                     <span className="bar">
                       <i style={{ width: `${Math.round(renderJob.progress * 100)}%` }} />

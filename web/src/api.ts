@@ -15,6 +15,10 @@ import type {
   PermissionDecision,
   RenderJob,
   RenderQuality,
+  ExportInfo,
+  ExportPresetId,
+  Loudness,
+  VersionInfo,
 } from "../../shared/contract";
 import { getLang } from "./i18n";
 
@@ -76,8 +80,22 @@ export const api = {
       body: JSON.stringify({ items }),
     }),
   chat: (id: string) => request<ChatState>(`/api/projects/${id}/chat`),
-  sendChat: (id: string, text: string, brief?: string) =>
-    request<{ ok: true }>(`/api/projects/${id}/chat`, json("POST", { text, brief, lang: getLang() })),
+  sendChat: (id: string, text: string, brief?: string, editRefs?: number[]) =>
+    request<{ ok: true }>(`/api/projects/${id}/chat`, json("POST", { text, brief, editRefs, lang: getLang() })),
+  createSample: () =>
+    request<{ created: boolean; project: ProjectSummary }>("/api/projects/sample", json("POST", { lang: getLang() })),
+  exports: (id: string) => request<ExportInfo[]>(`/api/projects/${id}/exports`),
+  exportRender: (id: string, preset: ExportPresetId, renderId: string) =>
+    request<RenderJob>(`/api/projects/${id}/exports`, json("POST", { preset, renderId })),
+  loudness: (id: string, renderId: string) =>
+    request<Loudness>(`/api/projects/${id}/loudness?render=${encodeURIComponent(renderId)}`),
+  versions: (id: string) => request<VersionInfo[]>(`/api/projects/${id}/versions`),
+  uploadAsset: (id: string, file: File) =>
+    request<{ path: string; sizeBytes: number }>(`/api/projects/${id}/assets?name=${encodeURIComponent(file.name)}`, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream" },
+      body: file,
+    }),
   answerPermission: (id: string, requestId: string, decision: PermissionDecision) =>
     request<{ ok: boolean }>(`/api/projects/${id}/chat/permission`, json("POST", { id: requestId, decision })),
   setClipText: (id: string, clipId: string, text: string) =>

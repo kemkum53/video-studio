@@ -28,7 +28,8 @@ export function RenderControl({ projectId, onOpenRender }: Props) {
   useEffect(
     () =>
       onJobFinished((job) => {
-        if (job.projectId !== projectId || job.status === "canceled") return;
+        // Exports report in their own dialog.
+        if (job.projectId !== projectId || job.status === "canceled" || job.kind !== "render") return;
         setFinished(job);
         setShowLog(false);
         if (job.status === "done" && job.renderId) open.current(job.renderId);
@@ -84,11 +85,15 @@ export function RenderControl({ projectId, onOpenRender }: Props) {
           ? t("render.installing")
           : active.phase === "timeline"
             ? t("render.timeline")
-            : t("render.rendering");
+            : active.phase === "measure"
+              ? t("export.measure")
+              : active.phase === "encode"
+                ? t("export.encode")
+                : t("render.rendering");
     return (
       <div className="job-pill" title={active.log.at(-1) ?? ""}>
         <span>{phase}</span>
-        {active.status === "running" && active.phase === "render" && (
+        {active.status === "running" && (active.phase === "render" || active.phase === "encode") && (
           <>
             <span className="bar">
               <i style={{ width: `${pct}%` }} />

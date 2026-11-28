@@ -20,6 +20,7 @@ import type {
   ChatState,
   PermissionDecision,
   PermissionStatus,
+  ProjectUsage,
   ProviderTest,
 } from "../../shared/contract.js";
 import { AGENT_MAX_TURNS, DATA_DIR } from "./config.js";
@@ -28,7 +29,11 @@ import { detail, requireEntry } from "./projects.js";
 import type { RegistryEntry } from "./registry.js";
 import { connection } from "./settings.js";
 import { takeSnapshot } from "./snapshots.js";
-import { cancelJob, enqueue, listJobs, waitForJob } from "./render.js";
+import { cancelJob, enqueue, enqueueExport, exportResult, listJobs, waitForJob } from "./render.js";
+import { onEditsChanged, readEdits, setEditStatus } from "./edits.js";
+import { frame, probe } from "./media.js";
+import { findRender } from "./projects.js";
+import { PRESETS } from "./exporter.js";
 import { addRule, allowedRules, checkCommand, coveredByRules } from "./permissions.js";
 import { briefFrames, type BriefFrame } from "./briefFrames.js";
 
@@ -48,6 +53,7 @@ interface Session {
   listeners: Set<(e: ChatEvent) => void>;
   saveTimer: NodeJS.Timeout | null;
   pending: Map<string, (d: PermissionDecision) => void>; // permission item id -> answer
+  usage: ProjectUsage; // all conversations of the project
 }
 
 const sessions = new Map<string, Session>();
@@ -82,10 +88,87 @@ async function load(projectId: string): Promise<Session> {
   }
   // A request still pending from before a restart can no longer be answered.
   for (const item of chat.items) if (item.kind === "permission" && item.status === "pending") item.status = "denied";
-  s = sessions.get(projectId) ?? { projectId, chat, running: null, busy: false, stopRequested: false, listeners: new Set(), saveTimer: null, pending: new Map() };
+  const usage = await archivedUsage(projectId);
+  addUsage(usage, chat.items);
+  s = sessions.get(projectId) ?? { projectId, chat, running: null, busy: false, stopRequested: false, listeners: new Set(), saveTimer: null, pending: new Map(), usage };
   sessions.set(projectId, s);
   return s;
 }
+
+// ---------- usage ----------
+
+function emptyUsage(): ProjectUsage {
+  return { costUsd: 0, inputTokens: 0, outputTokens: 0, turns: 0 };
+}
+
+function addUsage(u: ProjectUsage, items: ChatItem[]): void {
+  for (const i of items) {
+    if (i.kind !== "result") continue;
+    u.costUsd += i.costUsd ?? 0;
+    u.inputTokens += i.inputTokens ?? 0;
+    u.outputTokens += i.outputTokens ?? 0;
+    u.turns += 1;
+  }
+}
+
+// Conversations closed with "new chat" are kept as chat-<time>.json; they count too.
+async function archivedUsage(projectId: string): Promise<ProjectUsage> {
+  const u = emptyUsage();
+  const dir = path.dirname(chatFile(projectId));
+  let names: string[] = [];
+  try {
+    names = await fs.readdir(dir);
+  } catch {
+    return u;
+  }
+  for (const n of names) {
+    if (!/^chat-.+\.json$/.test(n)) continue;
+    try {
+      addUsage(u, (JSON.parse(await fs.readFile(path.join(dir, n), "utf8")) as StoredChat).items ?? []);
+    } catch {
+      // unreadable archive; skip
+    }
+  }
+  return u;
+}
+
+// Which chat message produced each render, over every conversation of the project.
+export async function renderOrigins(projectId: string): Promise<Map<string, { text: string; at: string; edits: number }>> {
+  const s = await load(projectId);
+  const dir = path.dirname(chatFile(projectId));
+  const logs: ChatItem[][] = [];
+  try {
+    for (const n of (await fs.readdir(dir)).sort()) {
+      if (!/^chat-.+\.json$/.test(n)) continue;
+      try {
+        logs.push((JSON.parse(await fs.readFile(path.join(dir, n), "utf8")) as StoredChat).items ?? []);
+      } catch {
+        // unreadable archive; skip
+      }
+    }
+  } catch {
+    // no chat folder yet
+  }
+  logs.push(s.chat.items);
+  const out = new Map<string, { text: string; at: string; edits: number }>();
+  for (const items of logs) {
+    let user: Extract<ChatItem, { kind: "user" }> | null = null;
+    for (const i of items) {
+      if (i.kind === "user") user = i;
+      if (i.kind === "result" && user) {
+        const edits = user.brief ? (user.brief.match(/^#\d+ /gm) ?? []).length : 0;
+        for (const r of i.newRenders ?? []) out.set(r, { text: user.text, at: user.at, edits });
+      }
+    }
+  }
+  return out;
+}
+
+// Marks changed on the server (sent, done): tell the open editor of that project.
+onEditsChanged((projectId, items) => {
+  const s = sessions.get(projectId);
+  if (s) emit(s, { type: "edits", items });
+});
 
 async function saveNow(s: Session): Promise<void> {
   if (s.saveTimer) {
@@ -117,7 +200,7 @@ function push(s: Session, item: ChatItem): ChatItem {
 
 async function state(s: Session): Promise<ChatState> {
   const c = await connection();
-  return { running: s.busy, provider: c ? { name: c.provider.name, model: c.model } : null, items: s.chat.items };
+  return { running: s.busy, provider: c ? { name: c.provider.name, model: c.model } : null, items: s.chat.items, usage: { ...s.usage } };
 }
 
 export async function chatState(projectId: string): Promise<ChatState> {
@@ -140,7 +223,8 @@ export async function broadcastState(): Promise<void> {
 
 // Tools the studio gives the agent, served in-process.
 const STUDIO_SERVER = "studio";
-const STUDIO_RENDER_TOOL = `mcp__${STUDIO_SERVER}__render`;
+const STUDIO_TOOL = (name: string) => `mcp__${STUDIO_SERVER}__${name}`;
+const STUDIO_RENDER_TOOL = STUDIO_TOOL("render");
 
 function studioTools(projectId: string) {
   return createSdkMcpServer({
@@ -166,9 +250,123 @@ function studioTools(projectId: string) {
           return { content: [{ type: "text", text: `${why}\nLast output:\n${tail}` }], isError: true };
         },
       ),
+      tool(
+        "look",
+        "Look at frames of a render: returns them as images. Use it after a render to check that the change " +
+          "came out as intended, at the moments the edits point at. Give times in seconds or frame numbers.",
+        {
+          seconds: z.array(z.number().min(0)).max(MAX_LOOK).optional(),
+          frames: z.array(z.number().int().min(0)).max(MAX_LOOK).optional(),
+          render: z.string().optional().describe("render id; the newest render when omitted"),
+        },
+        async (args) => {
+          const entry = await requireEntry(projectId);
+          const render = await findRender(entry, args.render);
+          if (!render) return { content: [{ type: "text", text: "No such render." }], isError: true };
+          const info = await probe(render.absPath);
+          const fps = info.format?.fps ?? 30;
+          const last = Math.max(0, Math.floor(info.duration * fps) - 1);
+          const list = [
+            ...(args.frames ?? []),
+            ...(args.seconds ?? []).map((t) => Math.floor(t * fps + 1e-3)),
+          ].slice(0, MAX_LOOK);
+          if (!list.length) return { content: [{ type: "text", text: "Give seconds or frames." }], isError: true };
+          const content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> = [];
+          for (const f of list.map((n) => Math.min(n, last))) {
+            const file = await frame(render.absPath, (f + 0.5) / fps, LOOK_WIDTH);
+            content.push({ type: "text", text: `${render.id} frame ${f} (${(f / fps).toFixed(2)} s)` });
+            content.push({ type: "image", data: (await fs.readFile(file)).toString("base64"), mimeType: "image/jpeg" });
+          }
+          return { content };
+        },
+      ),
+      tool(
+        "edits",
+        "List the review marks of this project with their number (#ref), status, time and note. " +
+          "Use it when the user refers to a mark by number that is not in the current message.",
+        {
+          status: z.enum(["open", "sent", "done", "all"]).optional().describe("default: all"),
+        },
+        async (args) => {
+          const { items } = await readEdits(projectId);
+          const list = items.filter((e) => !args.status || args.status === "all" || e.status === args.status);
+          if (!list.length) return { content: [{ type: "text", text: "No marks." }] };
+          const text = [...list]
+            .sort((a, b) => a.ref - b.ref)
+            .map((e) => {
+              const when = e.end === undefined ? `${e.start.toFixed(2)} s` : `${e.start.toFixed(2)}-${e.end.toFixed(2)} s`;
+              const done = e.status === "done" && e.doneNote ? ` (done: ${e.doneNote})` : "";
+              return `#${e.ref} ${e.kind} ${e.status} ${when} on ${e.renderId ?? "?"}${done}${e.note ? `\n   ${e.note.replace(/\n/g, "\n   ")}` : ""}`;
+            })
+            .join("\n");
+          return { content: [{ type: "text", text }] };
+        },
+      ),
+      tool(
+        "mark_edits_done",
+        "Mark review marks as carried out, after the change is made (and rendered, when it changes the video). " +
+          "Only mark what you actually did; leave the rest open and say why in your reply.",
+        {
+          refs: z.array(z.number().int().positive()).min(1).describe("mark numbers, e.g. [3, 5] for #3 and #5"),
+          note: z.string().max(300).optional().describe("one short line on what was done"),
+          render: z.string().optional().describe("id of the render that carries the change"),
+        },
+        async (args) => {
+          const changed = await setEditStatus(projectId, args.refs, "done", { doneNote: args.note, doneIn: args.render });
+          const missing = args.refs.filter((r) => !changed.some((e) => e.ref === r));
+          const text = changed.length
+            ? `Marked done: ${changed.map((e) => `#${e.ref}`).join(", ")}.${missing.length ? ` Not found: ${missing.map((r) => `#${r}`).join(", ")}.` : ""}`
+            : "None of these marks exist.";
+          return { content: [{ type: "text", text }], isError: !changed.length };
+        },
+      ),
+      tool(
+        "export",
+        "Export a finished render for a platform (size, bitrate, loudness). Only when the user asks for an export. " +
+          `Presets: vertical (Reels, TikTok, Shorts: ${PRESETS.vertical.frame!.join("x")}, ${PRESETS.vertical.lufs} LUFS), ` +
+          `youtube (same size, ${PRESETS.youtube.lufs} LUFS), whatsapp (small file, ${PRESETS.whatsapp.lufs} LUFS).`,
+        {
+          preset: z.enum(["vertical", "youtube", "whatsapp"]),
+          render: z.string().optional().describe("render id; the newest render when omitted"),
+        },
+        async (args) => {
+          const job = await enqueueExport(projectId, { preset: args.preset, renderId: args.render, requestedBy: "agent" });
+          const done = await waitForJob(job.id);
+          const res = exportResult(job.id);
+          if (done.status === "done" && res) {
+            const mb = (res.sizeBytes / 1e6).toFixed(1);
+            const lufs = res.lufsAfter === null ? "no sound" : `${res.lufsAfter} LUFS (was ${res.lufsBefore ?? "?"})`;
+            return { content: [{ type: "text", text: `Exported exports/${res.file}: ${res.width}x${res.height}, ${mb} MB, ${lufs}.` }] };
+          }
+          const why = done.status === "canceled" ? "The export was canceled." : `Export failed: ${done.error ?? "unknown error"}`;
+          return { content: [{ type: "text", text: `${why}\n${done.log.slice(-10).join("\n")}` }], isError: true };
+        },
+      ),
     ],
   });
 }
+
+// Tools that need a terminal session or a person at the prompt; the studio offers neither.
+const NOT_IN_STUDIO = [
+  "AskUserQuestion",
+  "CronCreate",
+  "CronDelete",
+  "CronList",
+  "DesignSync",
+  "EnterPlanMode",
+  "ExitPlanMode",
+  "EnterWorktree",
+  "ExitWorktree",
+  "ListAgents",
+  "Monitor",
+  "ScheduleWakeup",
+  "SendMessage",
+  "TaskStop",
+  "Workflow",
+];
+
+const MAX_LOOK = 8;
+const LOOK_WIDTH = 640;
 
 // The edit list with the marked frames as images, sent as one user message.
 async function* withFrames(text: string, frames: BriefFrame[]): AsyncGenerator<SDKUserMessage> {
@@ -194,8 +392,13 @@ function systemAppend(entry: RegistryEntry, engineLabel: string, lang: ReplyLang
     `render a new version with the ${STUDIO_RENDER_TOOL} tool. The studio names the file, shows progress to the`,
     "user and records the timeline of that render. Do not run render commands yourself (npx remotion render,",
     "npx hyperframes render, npm run render). Use quality \"draft\" only when the user asks for a quick look.",
-    "To check a single frame you may still render stills or extract frames into a temporary folder.",
+    `After a render, check your work with ${STUDIO_TOOL("look")} at the moments the edits point at, and fix`,
+    "what is still wrong before you reply.",
+    `When an edit is carried out, record it with ${STUDIO_TOOL("mark_edits_done")} (its #number, one short note,`,
+    "the render id). Marks named by number but not in the message can be read with " + `${STUDIO_TOOL("edits")}.`,
+    `Export for a platform with ${STUDIO_TOOL("export")} only when the user asks for an export.`,
     "Never overwrite or delete existing renders. Only change files inside the project folder.",
+    "Change files with the Edit and Write tools; shell commands that write files wait for the user's approval.",
     `Reply to the user in ${LANG_NAME[lang]}, briefly: what you changed, what you rendered, and anything you could not do.`,
   ].join("\n");
 }
@@ -292,6 +495,18 @@ function toolDetail(root: string, name: string, input: Record<string, unknown>):
       return String(input.query ?? "");
     case "TodoWrite":
       return "";
+    case STUDIO_TOOL("render"):
+      return [input.quality, input.composition].filter(Boolean).join(" · ");
+    case STUDIO_TOOL("look"): {
+      const n = (Array.isArray(input.seconds) ? input.seconds.length : 0) + (Array.isArray(input.frames) ? input.frames.length : 0);
+      return [input.render, `${n}`].filter(Boolean).join(" · ");
+    }
+    case STUDIO_TOOL("mark_edits_done"):
+      return Array.isArray(input.refs) ? input.refs.map((r) => `#${String(r)}`).join(" ") : "";
+    case STUDIO_TOOL("export"):
+      return [input.preset, input.render].filter(Boolean).join(" · ");
+    case STUDIO_TOOL("edits"):
+      return String(input.status ?? "");
     default:
       return JSON.stringify(input).slice(0, 200);
   }
@@ -300,7 +515,13 @@ function toolDetail(root: string, name: string, input: Record<string, unknown>):
 
 // ---------- turns ----------
 
-export async function send(projectId: string, text: string, brief?: string, lang: ReplyLang = "en"): Promise<void> {
+export async function send(
+  projectId: string,
+  text: string,
+  brief?: string,
+  lang: ReplyLang = "en",
+  editRefs: number[] = [],
+): Promise<void> {
   const conn = await connection();
   if (!conn) throw new AgentNotConfigured("no model provider is set up");
   const s = await load(projectId);
@@ -320,7 +541,8 @@ export async function send(projectId: string, text: string, brief?: string, lang
     } catch {
       // A failed copy must not block the turn; the item just has no restore point.
     }
-    const frames = brief ? await briefFrames(entry).catch(() => []) : [];
+    const frames = brief ? await briefFrames(entry, editRefs).catch(() => []) : [];
+    if (brief && editRefs.length) await setEditStatus(projectId, editRefs, "sent").catch(() => undefined);
     push(s, {
       id: randomUUID(),
       kind: "user",
@@ -345,8 +567,11 @@ export async function send(projectId: string, text: string, brief?: string, lang
         systemPrompt: { type: "preset", preset: "claude_code", append: systemAppend(entry, before.project.engineLabel, lang) },
         permissionMode: "default",
         canUseTool: permissions(s, entry.path),
+        disallowedTools: NOT_IN_STUDIO,
         mcpServers: { [STUDIO_SERVER]: studioTools(projectId) },
-        env: conn.env,
+        // The studio tools are few and used in most turns: load them up front instead of
+        // behind a tool search.
+        env: { ...conn.env, ENABLE_TOOL_SEARCH: "false" },
         stderr: (d) => process.stderr.write(`[agent ${projectId}] ${d}`),
       },
     });
@@ -440,7 +665,8 @@ async function run(s: Session, q: Query, root: string, knownRenders: Set<string>
       });
     } else if (result && result.type === "result") {
       const ok = result.subtype === "success" && !result.is_error;
-      push(s, {
+      const u = result.usage;
+      const item = push(s, {
         id: randomUUID(),
         kind: "result",
         at: new Date().toISOString(),
@@ -449,7 +675,14 @@ async function run(s: Session, q: Query, root: string, knownRenders: Set<string>
         turns: result.num_turns ?? 0,
         message: ok ? undefined : result.subtype,
         newRenders,
+        costUsd: typeof result.total_cost_usd === "number" ? result.total_cost_usd : undefined,
+        inputTokens: u
+          ? (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
+          : undefined,
+        outputTokens: u?.output_tokens ?? undefined,
       });
+      addUsage(s.usage, [item]);
+      emit(s, { type: "usage", usage: { ...s.usage } });
     } else if (newRenders.length) {
       push(s, {
         id: randomUUID(),

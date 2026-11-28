@@ -5,7 +5,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 export const STUDIO_HOME = process.env.STUDIO_HOME ?? path.resolve(here, "..", "..");
 
-export const DATA_DIR = path.join(STUDIO_HOME, "data");
+// Studio data (marks, chats, settings, caches). Tests point it at a temporary folder.
+export const DATA_DIR = process.env.STUDIO_DATA_DIR ?? path.join(STUDIO_HOME, "data");
 export const CACHE_DIR = path.join(DATA_DIR, "cache");
 export const OVERRIDES_DIR = path.join(DATA_DIR, "overrides");
 export const REGISTRY_FILE = path.join(DATA_DIR, "registry.json");

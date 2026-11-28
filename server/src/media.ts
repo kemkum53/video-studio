@@ -175,6 +175,47 @@ export function peaks(file: string): Promise<Peaks> {
   });
 }
 
+// ---------- loudness ----------
+
+export interface LoudnormStats {
+  input_i: string;
+  input_tp: string;
+  input_lra: string;
+  input_thresh: string;
+  target_offset: string;
+}
+
+// The JSON block ffmpeg's loudnorm filter prints at the end of a pass.
+export function parseLoudnorm(output: string): LoudnormStats | null {
+  const start = output.lastIndexOf("{");
+  const end = output.lastIndexOf("}");
+  if (start === -1 || end < start) return null;
+  try {
+    const v = JSON.parse(output.slice(start, end + 1)) as Partial<LoudnormStats>;
+    return typeof v.input_i === "string" ? (v as LoudnormStats) : null;
+  } catch {
+    return null;
+  }
+}
+
+function dbValue(s: string | undefined): number | null {
+  const n = Number(s);
+  return Number.isFinite(n) ? Math.round(n * 10) / 10 : null;
+}
+
+// Integrated loudness (LUFS) and true peak (dBTP) of a file, measured with loudnorm.
+export function loudness(file: string): Promise<{ lufs: number | null; truePeak: number | null }> {
+  return cachedJson("loudness", file, "v1", async () => {
+    const info = await probe(file);
+    if (!info.hasAudio) return { lufs: null, truePeak: null };
+    const res = await run(FFMPEG, ["-hide_banner", "-nostats", "-i", file, "-vn", "-af", "loudnorm=print_format=json", "-f", "null", "-"]);
+    if (res.code !== 0) throw new Error(`loudness measurement failed for ${file}: ${res.stderr.slice(-400)}`);
+    const stats = parseLoudnorm(res.stderr);
+    // Silence measures as -inf.
+    return { lufs: dbValue(stats?.input_i), truePeak: dbValue(stats?.input_tp) };
+  });
+}
+
 // ---------- cut detection ----------
 
 export function detectCuts(file: string, threshold = 0.3): Promise<number[]> {

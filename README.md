@@ -6,12 +6,18 @@ source and render the next version. Everything runs on your machine.
 
 - Frame-accurate player with timecode, scene jumps and loop, keyboard control
 - Timeline with scenes, filmstrip, voice-over lines with their text, sound effects and waveforms
-- Numbered review marks: in/out ranges, markers, cuts, trims and notes
-- Claude in a side panel (Claude Agent SDK): it gets your edit list together with the marked
-  frames as images, edits the project and renders a new version through the studio
+- Numbered review marks: in/out ranges, markers, cuts, trims and notes. Drag them on the
+  timeline; each one is open, sent or done
+- Claude in a side panel (Claude Agent SDK): it gets the open marks together with their frames
+  as images, edits the project, renders a new version, looks at the result and marks what it
+  carried out as done
 - Render queue with progress and cancel, draft or final quality
+- Exports for Reels/TikTok/Shorts, YouTube and WhatsApp with loudness normalization
+- Version history: what each render came from, the marks done in it, its exports
 - Side-by-side compare of two versions, kept in sync
-- Direct edits: change a text clip or ask for new timing from the inspector
+- Direct edits: change a text clip, ask for new timing from the inspector or drag a clip
+- Upload images, sound and video into the project
+- Cost of every agent turn and the total per project
 - Every agent message can be undone: the project's sources are copied before each turn
 - English and Turkish interface
 
@@ -49,6 +55,9 @@ Each project is a folder inside `projects/`. New projects come from a template:
 - Remotion: a small starter with a composition, caption lines and the timeline export already wired
 - HyperFrames: the official `hyperframes init`, so its agent notes stay current
 
+"Open the sample project" (in the new project dialog) creates a short HyperFrames video with
+three marks to try the whole loop on.
+
 Existing folders can be imported. By default they are copied into `projects/`; "Link in place"
 reads a folder where it is, which suits large projects. Linked projects are listed in
 `data/registry.json`.
@@ -59,10 +68,16 @@ project folder.
 ## Working with Claude
 
 1. Mark what should change: I and O set a range, M a marker, C a cut, X a trim, N a note.
-2. In the Claude panel, keep "Attach N edits" on and say what you want.
+2. In the Claude panel, keep "Attach N edits" on and say what you want. Only open marks are
+   attached; once sent they are marked sent.
 3. Claude reads the edit list and the frames of each mark, changes the source and calls the
-   studio's render tool. The new version opens when it is done.
+   studio's render tool. It then looks at frames of the new render and marks the edits it
+   carried out as done. The new version opens when it is done.
 4. "Restore previous state" under a message puts the sources back as they were before it.
+
+The studio gives the agent these tools: `render`, `look` (frames of a render as images),
+`edits` (the marks with their status), `mark_edits_done` and `export`. It exports only when
+you ask for it.
 
 The agent may change files only inside the project folder. Shell commands run without asking
 only when every part is read-only or an engine check (`ls`, `grep`, `git status`,
@@ -74,6 +89,19 @@ base URL and token. Each provider has its own model. Secrets stay in `data/setti
 interface only sees their last characters. Auth variables from the environment are not passed to
 the agent, only the active provider is used. On first start a provider is created from
 `ANTHROPIC_API_KEY`, or from `ANTHROPIC_BASE_URL` with `ANTHROPIC_AUTH_TOKEN`, when set.
+
+## Exports
+
+Export in the top bar re-encodes a finished render into `exports/` inside the project:
+
+| Preset | Picture | Loudness |
+|---|---|---|
+| Reels · TikTok · Shorts | 1080×1920, other shapes fit with black bars | -14 LUFS, -1 dBTP |
+| YouTube | size of the render | -14 LUFS, -1 dBTP |
+| WhatsApp | longer side at most 1280 px, about 2.5 Mbit/s | -16 LUFS, -1.5 dBTP |
+
+Loudness is measured first and normalized in a second pass (ffmpeg `loudnorm`). The dialog
+shows the render's loudness and, when done, that of the export.
 
 ## Timeline of a render
 
@@ -119,7 +147,11 @@ Scenes come from, in order: `data/overrides/<project>/scenes.json`, the render's
 | Del | delete the selected mark |
 | Shift+M | mute |
 | + / − , Z | zoom the timeline, fit all (Shift+Z: fit the range) |
-| Esc | clear selection, then in/out |
+| Esc | clear selection, then in/out (in a note: leave the note) |
+| ? | all shortcuts (also in Settings) |
+
+Drag a mark to move it, the edge of a range to change it. Dragging a clip does not change the
+source; it adds a note for Claude with the new timing.
 
 ## Development
 
@@ -127,14 +159,20 @@ Scenes come from, in order: `data/overrides/<project>/scenes.json`, the render's
 npm run dev:server   # API on http://127.0.0.1:8420 (restarts on change)
 npm run dev:web      # UI on http://127.0.0.1:5180 with hot reload
 npm run typecheck
-npm test
+npm test             # unit tests
+npm run e2e          # UI tests with Playwright (needs ffmpeg; npx playwright install chromium)
 ```
+
+The UI tests start their own studio with fresh data and projects folders under `e2e/.run`, a
+demo project made with ffmpeg and a stand-in for the model API (`e2e/mock-anthropic.mjs`), so
+they need no key and no network.
 
 ```
 shared/contract.ts        types shared by server and UI
 server/src/engines/       one adapter per engine: detect, renders, timeline, assets, render plan
 server/src/projects.ts    adapters to the contract, render timeline files, scenes
-server/src/render.ts      render queue
+server/src/render.ts      render and export queue
+server/src/exporter.ts    export presets, loudness
 server/src/agent.ts       Claude agent per project, studio tools, chat log
 server/src/permissions.ts what the agent may run without asking
 server/src/media.ts       ffprobe, frames, waveform peaks, cut detection

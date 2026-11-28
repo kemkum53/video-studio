@@ -563,3 +563,69 @@ body.resizing-x video, body.resizing-y video { pointer-events: none; }
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 64px 0; color: var(--fg-2); }
 .player.empty .empty-state { padding: 0; }
 .empty-title { font-size: 14px; color: var(--fg-2); }
+
+/* ---------- edit statuses ---------- */
+.edit-filter { padding: 8px 10px 0; }
+.edit-filter .segmented { width: 100%; }
+.edit-filter .segmented button { flex: 1; font-size: 11px; padding: 4px 2px; }
+.status-tag { font: 500 10px/1 "Segoe UI", sans-serif; padding: 2px 6px; border-radius: 8px; background: var(--bg-3); color: var(--fg-2); }
+.status-tag.sent { background: #3d3a1f; color: #e8d27a; }
+.status-tag.done { background: #1f3d2c; color: #7ad6a0; }
+.status-tag.open { background: #1f2c45; color: #9db8ff; }
+.edit-row.status-done .edit-main > *:not(.edit-done-note):not(.edit-top) { opacity: 0.55; }
+.edit-done-note { font-size: 11px; color: #7ad6a0; }
+.insp-status .segmented { width: 100%; }
+.insp-status .segmented button { flex: 1; }
+.edit-pin.status-done, .edit-range.status-done { opacity: 0.45; }
+.edit-pin.status-sent, .edit-range.status-sent { opacity: 0.8; }
+.edit-pin, .edit-range { cursor: grab; touch-action: none; }
+.edit-range::before, .edit-range::after { content: ""; position: absolute; top: 0; bottom: 0; width: 6px; cursor: ew-resize; }
+.edit-range::before { left: 0; }
+.edit-range::after { right: 0; }
+.edit-pin.dragging, .edit-range.dragging, .clip.dragging { cursor: grabbing; z-index: 4; outline: 2px dashed #fff; }
+.clip { touch-action: none; }
+.clip.dragging { opacity: 0.8; }
+
+/* ---------- assets upload ---------- */
+.drop-zone { position: relative; }
+.drop-zone.over { outline: 2px dashed var(--accent); outline-offset: -4px; }
+.drop-hint { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(15, 16, 18, 0.8); color: var(--fg); z-index: 5; pointer-events: none; }
+.asset-tools { display: flex; align-items: center; gap: 8px; padding: 8px 10px; min-height: 40px; }
+
+/* ---------- versions ---------- */
+.version-list { display: flex; flex-direction: column; }
+.version-row { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 10px; border-bottom: 1px solid var(--line); }
+.version-row.shown { background: var(--bg-2); }
+.version-thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 4px; background: var(--bg-3); }
+.version-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.version-top { display: flex; align-items: center; gap: 6px; }
+.version-prompt { font-size: 12px; color: var(--fg-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.version-done { color: #7ad6a0; }
+.version-exports { display: flex; flex-wrap: wrap; gap: 4px; }
+.version-exports .chip { text-decoration: none; font-size: 11px; }
+.version-actions { display: flex; gap: 6px; margin-top: 2px; }
+.count.muted-count { background: var(--bg-3); color: var(--fg-2); }
+
+/* ---------- export ---------- */
+.export-dialog { display: flex; flex-direction: column; gap: 14px; min-width: 420px; }
+.export-presets { display: flex; flex-direction: column; gap: 6px; }
+.export-presets .menu-row { border: 1px solid var(--line); border-radius: var(--radius); }
+.menu-row.on { border-color: var(--accent); background: var(--bg-3); }
+.job-pill.wide { align-self: stretch; }
+.job-pill.wide .bar { flex: 1; }
+.export-result { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px; border-radius: var(--radius); background: #1f3d2c; }
+.export-previous { display: flex; flex-direction: column; gap: 6px; }
+.export-row { display: grid; grid-template-columns: 150px 1fr auto; align-items: center; gap: 8px; font-size: 12px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ---------- shortcuts ---------- */
+.modal:has(.shortcuts) { width: min(900px, 94vw); }
+.shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 36px; }
+.shortcuts h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--fg-3); }
+.shortcut-row { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: center; padding: 3px 0; font-size: 13px; }
+.shortcut-row .keys { display: flex; gap: 4px; flex-wrap: wrap; }
+kbd { font: 500 11px/1 "Segoe UI", sans-serif; padding: 3px 6px; border-radius: 4px; background: var(--bg-3); border: 1px solid var(--line-2); border-bottom-width: 2px; color: var(--fg); }
+
+/* ---------- chat usage ---------- */
+.pill.usage { background: var(--bg-3); color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.btn.icon-only { min-width: 30px; padding-left: 0; padding-right: 0; justify-content: center; }

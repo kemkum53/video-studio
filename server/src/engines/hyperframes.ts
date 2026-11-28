@@ -220,6 +220,7 @@ async function listAssets(projectDir: string): Promise<AssetFile[]> {
 export const hyperframes: EngineAdapter = {
   id: "hyperframes",
   label: "HyperFrames",
+  assetDir: "assets",
   async detect(projectDir) {
     return (await compositionDir(projectDir)) !== null;
   },

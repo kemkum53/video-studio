@@ -57,6 +57,53 @@ interface Props {
   trackScale: number;
   onTrackScale: (scale: number) => void;
   handleRef?: Ref<TimelineHandle>;
+  onMoveEdit: (id: string, start: number, end: number | undefined) => void;
+  onMoveClip: (clip: Clip, track: Track, start: number) => void;
+}
+
+// A press that moves less than this many pixels is a click, not a drag.
+const DRAG_SLOP = 4;
+// Pointer this close to a range's edge drags that edge.
+const EDGE_PX = 6;
+
+// Horizontal drag in seconds. onMove gets the offset while dragging; onEnd tells whether it moved.
+function startDrag(
+  e: ReactPointerEvent,
+  pxPerSec: number,
+  onMove: (dt: number) => void,
+  onEnd: (moved: boolean, dt: number) => void,
+): void {
+  if (e.button !== 0) return;
+  e.stopPropagation();
+  const x0 = e.clientX;
+  let moved = false;
+  const move = (ev: PointerEvent) => {
+    const dx = ev.clientX - x0;
+    if (!moved && Math.abs(dx) < DRAG_SLOP) return;
+    moved = true;
+    onMove(dx / pxPerSec);
+  };
+  const up = (ev: PointerEvent) => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    onEnd(moved, (ev.clientX - x0) / pxPerSec);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+}
+
+type EditDrag = { id: string; start: number; end: number | undefined };
+
+// New times of a mark dragged by dt seconds, on frame boundaries and inside the video.
+function draggedEdit(e: EditItem, mode: "move" | "start" | "end", dt: number, fps: number, duration: number): EditDrag {
+  const snap = (t: number) => Math.round(t * fps) / fps;
+  const minLen = 1 / fps;
+  if (e.end === undefined) return { id: e.id, start: Math.min(Math.max(0, snap(e.start + dt)), duration - minLen), end: undefined };
+  const len = e.end - e.start;
+  if (mode === "start") return { id: e.id, start: Math.min(Math.max(0, snap(e.start + dt)), e.end - minLen), end: e.end };
+  if (mode === "end") return { id: e.id, start: e.start, end: Math.max(Math.min(duration, snap(e.end + dt)), e.start + minLen) };
+  const start = Math.min(Math.max(0, snap(e.start + dt)), Math.max(0, duration - len));
+  return { id: e.id, start, end: start + len };
 }
 
 // Zoom actions the editor triggers from its keyboard shortcuts.
@@ -86,7 +133,58 @@ export function Timeline({
   trackScale,
   onTrackScale,
   handleRef,
+  onMoveEdit,
+  onMoveClip,
 }: Props) {
+  // While a mark is dragged it is drawn at its new place; the edit list changes on release.
+  const [editDrag, setEditDrag] = useState<EditDrag | null>(null);
+  const shownEdits = useMemo(
+    () => (editDrag ? edits.map((e) => (e.id === editDrag.id ? { ...e, start: editDrag.start, end: editDrag.end } : e)) : edits),
+    [edits, editDrag],
+  );
+  const dragMark = (ev: ReactPointerEvent<HTMLElement>, e: EditItem, onClick: () => void) => {
+    let mode: "move" | "start" | "end" = "move";
+    if (e.end !== undefined) {
+      const r = ev.currentTarget.getBoundingClientRect();
+      if (r.width > EDGE_PX * 3 && ev.clientX - r.left < EDGE_PX) mode = "start";
+      else if (r.width > EDGE_PX * 3 && r.right - ev.clientX < EDGE_PX) mode = "end";
+    }
+    startDrag(
+      ev,
+      pxPerSec,
+      (dt) => setEditDrag(draggedEdit(e, mode, dt, data.format.fps, data.duration)),
+      (moved, dt) => {
+        setEditDrag(null);
+        if (!moved) return onClick();
+        const d = draggedEdit(e, mode, dt, data.format.fps, data.duration);
+        if (d.start !== e.start || d.end !== e.end) onMoveEdit(e.id, d.start, d.end);
+      },
+    );
+  };
+
+  const selectMark = (e: EditItem) => {
+    onSelect({ kind: "edit", id: e.id });
+    controller.pause();
+    controller.seekTime(e.start);
+  };
+
+  const [clipDrag, setClipDrag] = useState<{ id: string; dt: number } | null>(null);
+  const dragClip = (ev: ReactPointerEvent<HTMLElement>, c: Clip, track: Track) => {
+    const fps = data.format.fps;
+    const snap = (dt: number) => Math.round(Math.max(-c.start, Math.min(data.duration - c.end, dt)) * fps) / fps;
+    startDrag(
+      ev,
+      pxPerSec,
+      (dt) => setClipDrag({ id: c.id, dt: snap(dt) }),
+      (moved, dt) => {
+        setClipDrag(null);
+        if (!moved) return onSelect({ kind: "clip", id: c.id });
+        const d = snap(dt);
+        if (d !== 0) onMoveClip(c, track, c.start + d);
+      },
+    );
+  };
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const width = Math.max(1, data.duration * pxPerSec);
@@ -268,6 +366,8 @@ export function Timeline({
           height={Math.round(AUDIO_H * trackScale)}
           selectedId={selection?.kind === "clip" ? selection.id : null}
           onSelect={(c) => onSelect({ kind: "clip", id: c.id })}
+          drag={clipDrag}
+          onDragStart={(ev, c) => dragClip(ev, c, track)}
         />
       ),
     });
@@ -318,14 +418,12 @@ export function Timeline({
             <div className="ruler" style={{ height: RULER_H }} onPointerDown={scrubFrom}>
               <Ruler duration={data.duration} pxPerSec={pxPerSec} fps={data.format.fps} />
               <RulerMarks
-                edits={edits}
+                edits={shownEdits}
                 pxPerSec={pxPerSec}
                 selectedId={selection?.kind === "edit" ? selection.id : null}
-                onSelect={(ed) => {
-                  onSelect({ kind: "edit", id: ed.id });
-                  controller.pause();
-                  controller.seekTime(ed.start);
-                }}
+                draggingId={editDrag?.id ?? null}
+                onPress={(ev, ed) => dragMark(ev, edits.find((x) => x.id === ed.id) ?? ed, () => selectMark(ed))}
+                onKeySelect={selectMark}
               />
             </div>
             {rows.map((r) => (
@@ -333,7 +431,7 @@ export function Timeline({
                 {r.render()}
               </div>
             ))}
-            <Overlay edits={edits} inOut={inOut} pxPerSec={pxPerSec} />
+            <Overlay edits={shownEdits} inOut={inOut} pxPerSec={pxPerSec} />
             <Playhead controller={controller} pxPerSec={pxPerSec} scrollRef={scrollRef} onPointerDown={scrubFrom} />
           </div>
           </div>
@@ -389,20 +487,27 @@ function RulerMarks({
   edits,
   pxPerSec,
   selectedId,
-  onSelect,
+  draggingId,
+  onPress,
+  onKeySelect,
 }: {
   edits: EditItem[];
   pxPerSec: number;
   selectedId: string | null;
-  onSelect: (e: EditItem) => void;
+  draggingId: string | null;
+  onPress: (ev: ReactPointerEvent<HTMLElement>, e: EditItem) => void;
+  onKeySelect: (e: EditItem) => void;
 }) {
   return (
     <>
       {edits.map((e) => {
         const name = `${editTag(e)} ${editLabel(e.kind)}`;
         const title = e.note ? `${name}: ${e.note}` : name;
-        const cls = `${selectedId === e.id ? "selected" : ""} edit-${e.kind}`;
-        const stop = (ev: ReactPointerEvent) => ev.stopPropagation();
+        const cls = `${selectedId === e.id ? "selected" : ""} edit-${e.kind} status-${e.status}${draggingId === e.id ? " dragging" : ""}`;
+        // Mouse selection happens on release (see dragMark); Enter and Space come as a click with detail 0.
+        const keyClick = (ev: ReactMouseEvent<HTMLElement>) => {
+          if (ev.detail === 0) onKeySelect(e);
+        };
         return e.end !== undefined ? (
           <button
             key={e.id}
@@ -410,8 +515,8 @@ function RulerMarks({
             className={`edit-range ${cls}`}
             style={{ left: e.start * pxPerSec, width: Math.max(3, (e.end - e.start) * pxPerSec) }}
             title={title}
-            onPointerDown={stop}
-            onClick={() => onSelect(e)}
+            onPointerDown={(ev) => onPress(ev, e)}
+            onClick={keyClick}
           >
             <b>{editTag(e)}</b>
             <span>{e.note || editLabel(e.kind)}</span>
@@ -423,8 +528,8 @@ function RulerMarks({
             className={`edit-pin ${cls}`}
             style={{ left: e.start * pxPerSec }}
             title={title}
-            onPointerDown={stop}
-            onClick={() => onSelect(e)}
+            onPointerDown={(ev) => onPress(ev, e)}
+            onClick={keyClick}
           >
             {editTag(e)}
           </button>
@@ -621,6 +726,8 @@ function ClipTrack({
   height,
   selectedId,
   onSelect,
+  drag,
+  onDragStart,
 }: {
   track: Track;
   projectId: string;
@@ -629,19 +736,23 @@ function ClipTrack({
   height: number;
   selectedId: string | null;
   onSelect: (c: Clip) => void;
+  drag: { id: string; dt: number } | null;
+  onDragStart: (ev: ReactPointerEvent<HTMLElement>, c: Clip) => void;
 }) {
   return (
     <>
       {track.clips.map((c) => {
         const w = Math.max(2, (c.end - c.start) * pxPerSec);
+        const dt = drag?.id === c.id ? drag.dt : 0;
         return (
           <button
             key={c.id}
             data-clip-id={c.id}
-            className={`clip clip-${track.kind} ${selectedId === c.id ? "selected" : ""}`}
-            style={{ left: c.start * pxPerSec, width: w }}
+            className={`clip clip-${track.kind} ${selectedId === c.id ? "selected" : ""}${dt ? " dragging" : ""}`}
+            style={{ left: (c.start + dt) * pxPerSec, width: w }}
             title={c.text ? `${c.label} · ${c.text}` : c.label}
-            onClick={() => onSelect(c)}
+            onPointerDown={(ev) => onDragStart(ev, c)}
+            onClick={(ev) => ev.detail === 0 && onSelect(c)}
           >
             {isAudio && c.src && <Waveform projectId={projectId} clip={c} width={w} rowHeight={height} />}
             {isAudio && c.gain && c.gain.length > 1 && <GainLine clip={c} width={w} rowHeight={height} />}

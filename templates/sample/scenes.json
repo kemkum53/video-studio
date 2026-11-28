@@ -1,0 +1,5 @@
+[
+  { "id": "intro", "label": "__SCENE1__", "start": 0, "end": 4 },
+  { "id": "card", "label": "__SCENE2__", "start": 4, "end": 8 },
+  { "id": "outro", "label": "__SCENE3__", "start": 8, "end": 12 }
+]

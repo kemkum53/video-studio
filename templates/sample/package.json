@@ -1,0 +1,10 @@
+{
+  "name": "__SLUG__",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npx --yes hyperframes@__HF__ preview",
+    "check": "npx --yes hyperframes@__HF__ check",
+    "render": "npx --yes hyperframes@__HF__ render"
+  }
+}

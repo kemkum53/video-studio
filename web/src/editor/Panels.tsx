@@ -1,5 +1,7 @@
-import { useMemo, useState, type ReactNode } from "react";
-import type { Asset, AssetKind, EditItem, ProjectDetail, Render, Scene, Timeline } from "../../../shared/contract";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import type { Asset, AssetKind, EditItem, EditStatus, ProjectDetail, Render, Scene, Timeline } from "../../../shared/contract";
+import { api } from "../api";
+import { Segmented } from "../ui/Segmented";
 import { bytes, date, ratio, seconds, timecode } from "../format";
 import { editLabel, editTag, sceneAt } from "./edits";
 import { sceneName, trackLabel } from "./Timeline";
@@ -13,14 +15,44 @@ import type { Selection } from "./types";
 const KIND_ORDER: AssetKind[] = ["image", "video", "audio", "font", "other"];
 
 export function AssetsPanel({
+  projectId,
   assets,
   selection,
   onSelect,
+  onUploaded,
 }: {
+  projectId: string;
   assets: Asset[];
   selection: Selection;
   onSelect: (s: Selection) => void;
+  onUploaded: () => void;
 }) {
+  const [drag, setDrag] = useState(false);
+  const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+
+  const upload = async (files: File[]) => {
+    if (!files.length || busy) return;
+    setBusy(true);
+    let done = 0;
+    let dir = "";
+    try {
+      for (const file of files) {
+        setStatus({ text: t("assets.uploading", { name: file.name }) });
+        const res = await api.uploadAsset(projectId, file);
+        dir = res.path.split("/").slice(0, -1).join("/");
+        done++;
+      }
+      setStatus({ text: t("assets.uploaded", { n: done, dir }) });
+    } catch (e) {
+      setStatus({ text: t("assets.uploadFailed", { error: (e as Error).message }), error: true });
+    } finally {
+      setBusy(false);
+      if (done) onUploaded();
+    }
+  };
+
   const groups = useMemo(() => {
     const map = new Map<AssetKind, Asset[]>();
     for (const a of assets) map.set(a.kind, [...(map.get(a.kind) ?? []), a]);
@@ -28,7 +60,40 @@ export function AssetsPanel({
   }, [assets]);
 
   return (
-    <div className="panel-scroll">
+    <div
+      className={`panel-scroll drop-zone${drag ? " over" : ""}`}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDrag(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDrag(false);
+        void upload([...e.dataTransfer.files]);
+      }}
+    >
+        <div className="asset-tools">
+          <button className="btn sm" disabled={busy} onClick={() => input.current?.click()}>
+            {t("assets.upload")}
+          </button>
+          <input
+            ref={input}
+            type="file"
+            multiple
+            hidden
+            data-testid="asset-input"
+            onChange={(e) => {
+              void upload([...(e.target.files ?? [])]);
+              e.target.value = "";
+            }}
+          />
+          {status && <span className={`small ${status.error ? "error-text" : "muted"}`}>{status.text}</span>}
+        </div>
+        {drag && <div className="drop-hint">{t("assets.drop")}</div>}
         {groups.length === 0 && <div className="muted pad">{t("assets.empty")}</div>}
         {groups.map((g) => (
           <section key={g.kind} className="asset-group">
@@ -88,23 +153,47 @@ export function EditsPanel({
   onCopy: () => Promise<boolean>;
 }) {
   const [copied, setCopied] = useState<"ok" | "fail" | null>(null);
+  const [filter, setFilter] = useState<EditStatus | "all">("all");
   const f = (t: number) => timecode(Math.floor(t * fps + 1e-3), fps);
+  const count = (st: EditStatus) => edits.filter((e) => e.status === st).length;
+  const shown = filter === "all" ? edits : edits.filter((e) => e.status === filter);
+  const open = count("open");
   return (
     <>
+      {edits.length > 0 && (
+        <div className="edit-filter">
+          <Segmented
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: "all", label: `${t("edits.all")} ${edits.length}` },
+              { value: "open", label: `${t("status.open")} ${open}` },
+              { value: "sent", label: `${t("status.sent")} ${count("sent")}` },
+              { value: "done", label: `${t("status.done")} ${count("done")}` },
+            ]}
+          />
+        </div>
+      )}
       <div className="panel-scroll">
         {edits.length === 0 && <div className="muted pad">{t("edits.empty")}</div>}
+        {edits.length > 0 && shown.length === 0 && <div className="muted pad">{t("edits.noneHere")}</div>}
         <div className="edit-list">
-          {edits.map((e) => {
+          {shown.map((e) => {
             const sc = sceneAt(scenes, e.start);
             const selected = selection?.kind === "edit" && selection.id === e.id;
             return (
-              <button key={e.id} className={`edit-row ${selected ? "selected" : ""}`} onClick={() => onSelect(e)}>
+              <button
+                key={e.id}
+                className={`edit-row status-${e.status} ${selected ? "selected" : ""}`}
+                onClick={() => onSelect(e)}
+              >
                 <span className={`edit-dot edit-${e.kind}`} />
                 <span className="edit-main">
                   <span className="edit-top">
                     <b>
                       <span className="edit-ref">{editTag(e)}</span> {editLabel(e.kind)}
                     </b>
+                    {e.status !== "open" && <span className={`status-tag ${e.status}`}>{t(`status.${e.status}`)}</span>}
                     <span className="mono">
                       {f(e.start)}
                       {e.end !== undefined && ` → ${f(e.end - 1 / fps)}`}
@@ -112,6 +201,7 @@ export function EditsPanel({
                   </span>
                   {sc && <span className="muted small">{sceneName(sc.scene, sc.index)}</span>}
                   {e.note && <span className="edit-note">{e.note}</span>}
+                  {e.status === "done" && e.doneNote && <span className="edit-done-note">{e.doneNote}</span>}
                 </span>
               </button>
             );
@@ -121,7 +211,7 @@ export function EditsPanel({
       <div className="panel-foot">
         <button
           className="btn primary"
-          disabled={edits.length === 0}
+          disabled={open === 0}
           onClick={async () => {
             setCopied((await onCopy()) ? "ok" : "fail");
             window.setTimeout(() => setCopied(null), 2000);
@@ -156,6 +246,7 @@ export function Inspector({
   edits,
   onEditNote,
   onDeleteEdit,
+  onEditStatus,
   focusEditId,
   onSourceChanged,
   onInstruction,
@@ -168,6 +259,7 @@ export function Inspector({
   edits: EditItem[];
   onEditNote: (id: string, note: string) => void;
   onDeleteEdit: (id: string) => void;
+  onEditStatus: (id: string, status: EditStatus) => void;
   focusEditId: string | null;
   onSourceChanged: () => void;
   onInstruction: (start: number, end: number, note: string) => void;
@@ -197,6 +289,15 @@ export function Inspector({
           )}
           {sc && <Row k={t("insp.scene")} v={sceneName(sc.scene, sc.index)} />}
           {e.renderId && <Row k={t("insp.version")} v={e.renderId} />}
+          <div className="insp-status">
+            <Segmented
+              value={e.status}
+              onChange={(st) => onEditStatus(e.id, st)}
+              options={(["open", "sent", "done"] as const).map((st) => ({ value: st, label: t(`status.${st}`) }))}
+            />
+          </div>
+          {e.status === "done" && e.doneIn && <Row k={t("insp.doneIn")} v={e.doneIn} />}
+          {e.status === "done" && e.doneNote && <div className="insp-notes">{e.doneNote}</div>}
           <textarea
             key={e.id}
             className="insp-textarea"
@@ -205,6 +306,13 @@ export function Inspector({
             autoFocus={focusEditId === e.id}
             defaultValue={e.note}
             onChange={(ev) => onEditNote(e.id, ev.target.value)}
+            // Esc leaves the note so the keyboard shortcuts work again.
+            onKeyDown={(ev) => {
+              if (ev.key === "Escape") {
+                ev.preventDefault();
+                ev.currentTarget.blur();
+              }
+            }}
           />
           <div className="insp-actions">
             <button className="btn" onClick={() => controller.seekTime(e.start)}>
