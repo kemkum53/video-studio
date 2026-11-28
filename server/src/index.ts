@@ -1,7 +1,8 @@
 import path from "node:path";
 import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
-import { DATA_DIR, HOST, PORT } from "./config.js";
+import { DATA_DIR, HOST, PORT, WEB_DIST } from "./config.js";
+import { preflight } from "./preflight.js";
 import { isFile, isInside } from "./fsutil.js";
 import { frame, peaks, probe } from "./media.js";
 import { adapterFor, detail, findRender, NotFound, requireEntry, summary, timeline } from "./projects.js";
@@ -25,6 +26,12 @@ import {
 import { deleteProvider, InvalidSettings, setActiveProvider, settingsView, upsertProvider } from "./settings.js";
 import type { ProviderInput } from "../../shared/contract.js";
 import { listSnapshots, restoreSnapshot, SnapshotNotFound, takeSnapshot } from "./snapshots.js";
+
+const problems = preflight();
+if (problems.length) {
+  for (const p of problems) console.error(`Video Studio cannot start: ${p}`);
+  process.exit(1);
+}
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" } });
 
@@ -304,4 +311,10 @@ app.put<{ Body: { id?: string } }>("/api/settings/active", async (req) => {
 
 app.post<{ Params: { pid: string } }>("/api/settings/providers/:pid/test", async (req) => testProvider(req.params.pid));
 
+// The built UI (npm run build), when present. In development Vite serves it instead.
+if (await isFile(path.join(WEB_DIST, "index.html"))) {
+  await app.register(fastifyStatic, { root: WEB_DIST, prefix: "/", decorateReply: false, wildcard: false });
+}
+
 await app.listen({ port: PORT, host: HOST });
+console.log(`Video Studio is running at http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}`);

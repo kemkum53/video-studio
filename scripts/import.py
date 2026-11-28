@@ -1,6 +1,8 @@
 """Import existing project folders into the studio through its API.
 
-Usage: python scripts/import.py <folder> [<folder> ...]
+Usage: python scripts/import.py [--copy] <folder> [<folder> ...]
+
+Folders are linked in place by default; --copy puts a copy into the studio projects folder.
 """
 import json
 import sys
@@ -12,10 +14,12 @@ API = "http://127.0.0.1:8420/api/projects/import"
 
 def main() -> int:
     failed = 0
-    for folder in sys.argv[1:]:
+    args = sys.argv[1:]
+    mode = "copy" if "--copy" in args else "link"
+    for folder in [a for a in args if a != "--copy"]:
         req = urllib.request.Request(
             API,
-            data=json.dumps({"path": folder}).encode(),
+            data=json.dumps({"path": folder, "mode": mode}).encode(),
             headers={"content-type": "application/json"},
             method="POST",
         )

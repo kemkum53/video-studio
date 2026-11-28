@@ -1,0 +1,11 @@
+services:
+  studio:
+    build: .
+    image: video-studio
+    ports:
+      # Only this machine can reach the studio; it has no login.
+      - "127.0.0.1:8420:8420"
+    volumes:
+      - ./projects:/app/projects
+      - ./data:/app/data
+    restart: unless-stopped
