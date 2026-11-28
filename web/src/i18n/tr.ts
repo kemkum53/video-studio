@@ -243,6 +243,7 @@ export const tr: Record<MessageKey, string> = {
   "chat.hideList": "Listeyi gizle",
   "chat.restorePrevious": "Önceki hale dön",
   "chat.newVersion": "Yeni sürüm",
+  "chat.frames": "{n} kare eklendi",
   "chat.permissionAsk": "Claude bu komutu çalıştırmak istiyor",
   "chat.allowOnce": "Bir kez izin ver",
   "chat.allowAlways": "“{rule}” için hep izin ver",

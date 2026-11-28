@@ -137,7 +137,7 @@ export interface EditList {
 // data/projects/<id>/chat.json; the agent's own transcript lives with the SDK.
 
 export type ChatItem =
-  | { id: string; kind: "user"; at: string; text: string; brief?: string; snapshot?: string }
+  | { id: string; kind: "user"; at: string; text: string; brief?: string; snapshot?: string; frames?: number }
   | { id: string; kind: "assistant"; at: string; text: string }
   | { id: string; kind: "tool"; at: string; name: string; detail: string; error?: boolean }
   | {

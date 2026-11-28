@@ -379,6 +379,7 @@ function TurnView({
                   {briefOpen ? t("chat.hideList") : t("chat.editList")}
                 </button>
               )}
+              {user.frames && <span className="muted small">{t("chat.frames", { n: user.frames })}</span>}
               {user.snapshot && (
                 <button className="link-btn" disabled={running} onClick={() => onRestore(user.snapshot!)}>
                   {t("chat.restorePrevious")}

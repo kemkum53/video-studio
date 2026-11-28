@@ -4,7 +4,15 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { createSdkMcpServer, query, tool, type CanUseTool, type Query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import {
+  createSdkMcpServer,
+  query,
+  tool,
+  type CanUseTool,
+  type Query,
+  type SDKMessage,
+  type SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import type {
   ChatEvent,
@@ -22,6 +30,9 @@ import { connection } from "./settings.js";
 import { takeSnapshot } from "./snapshots.js";
 import { cancelJob, enqueue, listJobs, waitForJob } from "./render.js";
 import { addRule, allowedRules, checkCommand, coveredByRules } from "./permissions.js";
+import { briefFrames, type BriefFrame } from "./briefFrames.js";
+
+type ContentBlockParam = Exclude<SDKUserMessage["message"]["content"], string>[number];
 
 interface StoredChat {
   sessionId: string | null;
@@ -157,6 +168,17 @@ function studioTools(projectId: string) {
       ),
     ],
   });
+}
+
+// The edit list with the marked frames as images, sent as one user message.
+async function* withFrames(text: string, frames: BriefFrame[]): AsyncGenerator<SDKUserMessage> {
+  const content: ContentBlockParam[] = [{ type: "text", text }];
+  content.push({ type: "text", text: "Frames of the marked moments, as rendered (label before each image):" });
+  for (const f of frames) {
+    content.push({ type: "text", text: f.label });
+    content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: f.jpegBase64 } });
+  }
+  yield { type: "user", message: { role: "user", content }, parent_tool_use_id: null };
 }
 
 export type ReplyLang = "en" | "tr";
@@ -298,12 +320,21 @@ export async function send(projectId: string, text: string, brief?: string, lang
     } catch {
       // A failed copy must not block the turn; the item just has no restore point.
     }
-    push(s, { id: randomUUID(), kind: "user", at: new Date().toISOString(), text: text.trim(), brief, snapshot });
+    const frames = brief ? await briefFrames(entry).catch(() => []) : [];
+    push(s, {
+      id: randomUUID(),
+      kind: "user",
+      at: new Date().toISOString(),
+      text: text.trim(),
+      brief,
+      snapshot,
+      frames: frames.length || undefined,
+    });
     await saveNow(s);
 
-    const prompt = brief ? `${brief.trim()}\n\n${text.trim()}`.trim() : text.trim();
+    const promptText = brief ? `${brief.trim()}\n\n${text.trim()}`.trim() : text.trim();
     const q = query({
-      prompt,
+      prompt: frames.length ? withFrames(promptText, frames) : promptText,
       options: {
         cwd: entry.path,
         model: conn.model,

@@ -242,6 +242,7 @@ export const en = {
   "chat.hideList": "Hide list",
   "chat.restorePrevious": "Restore previous state",
   "chat.newVersion": "New version",
+  "chat.frames": "{n} {n|frame|frames} attached",
   "chat.permissionAsk": "Claude wants to run this command",
   "chat.allowOnce": "Allow once",
   "chat.allowAlways": "Always allow “{rule}”",
