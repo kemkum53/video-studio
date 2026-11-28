@@ -57,7 +57,6 @@ export const en = {
   "provider.error_during_execution": "error while running",
   "provider.unknown": "unknown error",
 
-  "projects.brand": "Studio",
   "projects.title": "Projects",
   "projects.import": "Import",
   "projects.new": "New project",
@@ -135,7 +134,7 @@ export const en = {
 
   "track.video": "Video",
   "track.image": "Image",
-  "track.caption": "Layer",
+  "track.caption": "Text",
   "track.voice": "Voiceover",
   "track.music": "Music",
   "track.audio": "Audio",
@@ -265,6 +264,7 @@ export const en = {
   "render.ready": "{id} ready",
   "render.failed": "Render failed",
   "editor.compare": "Compare",
+  "editor.firstRender": "Render a draft",
   "clipEdit.saveText": "Save text",
   "clipEdit.askText": "Ask Claude to change",
   "clipEdit.askTiming": "Ask Claude to move",

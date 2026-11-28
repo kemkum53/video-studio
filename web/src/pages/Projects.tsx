@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Logo, PRODUCT_NAME } from "../ui/Logo";
 import type { NewEngine, NewFormat, ProjectSummary } from "../../../shared/contract";
 import { api, ApiError, frameUrl } from "../api";
 import { navigate } from "../App";
@@ -34,7 +35,9 @@ export function Projects() {
   return (
     <div className="page">
       <header className="topbar">
-        <div className="brand">{t("projects.brand")}</div>
+        <div className="brand">
+          <Logo /> {PRODUCT_NAME}
+        </div>
         <div className="spacer" />
         <button className="btn ghost" onClick={() => setDialog("settings")}>
           {t("common.settings")}
@@ -54,7 +57,20 @@ export function Projects() {
         </div>
         {error && <div className="error-box">{error}</div>}
         {!projects && !error && <div className="muted">{t("common.loading")}</div>}
-        {projects && projects.length === 0 && <div className="empty">{t("projects.empty")}</div>}
+        {projects && projects.length === 0 && (
+          <div className="empty-state">
+            <Logo size={44} />
+            <div className="empty-title">{t("projects.empty")}</div>
+            <div className="row-gap">
+              <button className="btn" onClick={() => setDialog("import")}>
+                {t("projects.import")}
+              </button>
+              <button className="btn primary" onClick={() => setDialog("create")}>
+                {t("projects.new")}
+              </button>
+            </div>
+          </div>
+        )}
         <div className="grid">
           {projects?.map((p) => <ProjectCard key={p.id} p={p} />)}
         </div>

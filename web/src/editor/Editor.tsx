@@ -710,7 +710,13 @@ export function Editor({ projectId }: { projectId: string }) {
       </aside>
 
       <section className="center-col">
-        <Player render={render} compare={compare} controller={controller} onContext={openPlayerMenu} />
+        <Player
+          render={render}
+          compare={compare}
+          controller={controller}
+          onContext={openPlayerMenu}
+          onFirstRender={() => void api.render(projectId, "draft").catch((err: Error) => setError(err.message))}
+        />
         <Transport
           controller={controller}
           loop={loop}

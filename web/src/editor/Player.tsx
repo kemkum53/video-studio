@@ -8,9 +8,10 @@ interface Props {
   compare: Render | null; // second version shown next to the first, muted and kept in sync
   controller: PlayerController;
   onContext: (x: number, y: number) => void;
+  onFirstRender?: () => void; // offered when the project has no render yet
 }
 
-export function Player({ render, compare, controller, onContext }: Props) {
+export function Player({ render, compare, controller, onContext, onFirstRender }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const followerRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -78,7 +79,20 @@ export function Player({ render, compare, controller, onContext }: Props) {
     return () => el.removeEventListener("wheel", onWheel);
   }, [controller, render?.url]);
 
-  if (!render) return <div className="player empty">{t("common.noRender")}</div>;
+  if (!render) {
+    return (
+      <div className="player empty">
+        <div className="empty-state">
+          <div className="empty-title">{t("common.noRender")}</div>
+          {onFirstRender && (
+            <button className="btn primary" onClick={onFirstRender}>
+              {t("editor.firstRender")}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="player">

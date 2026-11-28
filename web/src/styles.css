@@ -555,3 +555,11 @@ body.resizing-x video, body.resizing-y video { pointer-events: none; }
 .clip-edit-times input:focus { outline: none; border-color: var(--accent); }
 .clip-edit-notice { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .clip-edit-times label { min-width: 0; } .clip-edit-times input { width: 100%; min-width: 0; box-sizing: border-box; }
+
+/* ---------- brand and empty states ---------- */
+
+.brand { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.logo { display: block; flex: none; }
+.empty-state { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 64px 0; color: var(--fg-2); }
+.player.empty .empty-state { padding: 0; }
+.empty-title { font-size: 14px; color: var(--fg-2); }

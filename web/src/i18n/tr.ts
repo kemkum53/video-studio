@@ -58,7 +58,6 @@ export const tr: Record<MessageKey, string> = {
   "provider.error_during_execution": "çalışırken hata oluştu",
   "provider.unknown": "bilinmeyen hata",
 
-  "projects.brand": "Stüdyo",
   "projects.title": "Projeler",
   "projects.import": "İçe aktar",
   "projects.new": "Yeni proje",
@@ -136,7 +135,7 @@ export const tr: Record<MessageKey, string> = {
 
   "track.video": "Video",
   "track.image": "Görsel",
-  "track.caption": "Katman",
+  "track.caption": "Metin",
   "track.voice": "Seslendirme",
   "track.music": "Müzik",
   "track.audio": "Ses",
@@ -266,6 +265,7 @@ export const tr: Record<MessageKey, string> = {
   "render.ready": "{id} hazır",
   "render.failed": "Render başarısız",
   "editor.compare": "Karşılaştır",
+  "editor.firstRender": "Taslak render al",
   "clipEdit.saveText": "Metni kaydet",
   "clipEdit.askText": "Claude'a değiştirt",
   "clipEdit.askTiming": "Claude'a taşıt",
