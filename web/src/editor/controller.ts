@@ -15,6 +15,9 @@ export class PlayerController {
   private detach: (() => void) | null = null;
   fps = 30;
   totalFrames = 1;
+  // Monitor volume only; never touches the rendered file.
+  private audio = readAudio();
+  private audioListeners = new Set<() => void>();
 
   configure(fps: number, duration: number): void {
     this.fps = fps;
@@ -27,6 +30,8 @@ export class PlayerController {
     this.video = video as FrameCallbackVideo | null;
     if (!this.video) return;
     const v = this.video;
+    v.volume = this.audio.volume;
+    v.muted = this.audio.muted;
 
     const onPlay = () => this.store.setPlaying(true);
     const onPause = () => this.store.setPlaying(false);
@@ -99,6 +104,46 @@ export class PlayerController {
     else this.pause();
   }
 
+  get volume(): number {
+    return this.audio.volume;
+  }
+
+  get muted(): boolean {
+    return this.audio.muted;
+  }
+
+  setVolume(volume: number): void {
+    const v = Math.min(1, Math.max(0, volume));
+    this.setAudio({ volume: v, muted: v === 0 });
+  }
+
+  toggleMute(): void {
+    // Unmuting at zero would stay silent, so bring the level back.
+    if (this.audio.muted && this.audio.volume === 0) this.setAudio({ volume: 0.5, muted: false });
+    else this.setAudio({ ...this.audio, muted: !this.audio.muted });
+  }
+
+  readonly subscribeAudio = (fn: () => void): (() => void) => {
+    this.audioListeners.add(fn);
+    return () => this.audioListeners.delete(fn);
+  };
+
+  readonly audioState = (): AudioState => this.audio;
+
+  private setAudio(a: AudioState): void {
+    this.audio = a;
+    for (const fn of this.audioListeners) fn();
+    if (this.video) {
+      this.video.volume = a.volume;
+      this.video.muted = a.muted;
+    }
+    try {
+      localStorage.setItem(AUDIO_KEY, JSON.stringify(a));
+    } catch {
+      // Storage may be unavailable; the level still applies for this session.
+    }
+  }
+
   get rate(): number {
     return this.video?.playbackRate ?? 1;
   }
@@ -106,4 +151,23 @@ export class PlayerController {
   get paused(): boolean {
     return this.video?.paused ?? true;
   }
+}
+
+export interface AudioState {
+  volume: number;
+  muted: boolean;
+}
+
+const AUDIO_KEY = "studio.audio";
+
+function readAudio(): AudioState {
+  try {
+    const a = JSON.parse(localStorage.getItem(AUDIO_KEY) ?? "null") as Partial<AudioState> | null;
+    if (a && typeof a.volume === "number" && a.volume >= 0 && a.volume <= 1) {
+      return { volume: a.volume, muted: a.muted === true };
+    }
+  } catch {
+    // Fall through to the default.
+  }
+  return { volume: 1, muted: false };
 }

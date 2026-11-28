@@ -160,6 +160,8 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color
 .tc-sub { font-family: Consolas, monospace; font-size: 11px; color: var(--fg-3); }
 .transport-btns { flex: 1; display: flex; justify-content: center; gap: 2px; }
 .transport-right { display: flex; align-items: center; gap: 10px; min-width: 150px; justify-content: flex-end; }
+.volume { display: flex; align-items: center; gap: 4px; }
+.volume input[type="range"] { width: 80px; accent-color: var(--accent); }
 
 /* ---------- assets ---------- */
 

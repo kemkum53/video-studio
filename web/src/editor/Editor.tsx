@@ -526,7 +526,8 @@ export function Editor({ projectId }: { projectId: string }) {
           setOut(now());
           break;
         case "m":
-          addPoint("marker", now());
+          if (e.shiftKey) controller.toggleMute();
+          else addPoint("marker", now());
           break;
         case "c":
           addPoint("cut", now());

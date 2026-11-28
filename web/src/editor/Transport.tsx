@@ -1,4 +1,6 @@
+import { useSyncExternalStore } from "react";
 import { timecode } from "../format";
+import { Icon } from "../ui/Icon";
 import { useFrame, usePlaying } from "../playhead";
 import type { PlayerController } from "./controller";
 
@@ -68,8 +70,37 @@ export function Transport(props: Props) {
         >
           Kırpılanları atla
         </button>
+        <Volume controller={controller} />
         <span className="muted small">{fps} fps</span>
       </div>
+    </div>
+  );
+}
+
+function Volume({ controller }: { controller: PlayerController }) {
+  const audio = useSyncExternalStore(controller.subscribeAudio, controller.audioState);
+  const level = audio.muted ? 0 : audio.volume;
+  const icon = level === 0 ? "volume-off" : level < 0.5 ? "volume-low" : "volume";
+  return (
+    <div className="volume">
+      <button
+        className="icon-btn sm"
+        title={audio.muted ? "Sesi aç (Shift M)" : "Sessiz (Shift M)"}
+        aria-label={audio.muted ? "Sesi aç" : "Sessiz"}
+        onClick={() => controller.toggleMute()}
+      >
+        <Icon name={icon} />
+      </button>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        step={1}
+        value={Math.round(level * 100)}
+        aria-label="Ses"
+        title={`Ses %${Math.round(level * 100)}`}
+        onChange={(e) => controller.setVolume(Number(e.target.value) / 100)}
+      />
     </div>
   );
 }
