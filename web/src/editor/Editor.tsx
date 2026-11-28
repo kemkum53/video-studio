@@ -127,6 +127,17 @@ export function Editor({ projectId }: { projectId: string }) {
   // ---------- derived ----------
 
   const render = detail?.renders.find((r) => r.id === renderId) ?? null;
+  // Compare mode: a second version beside the main one. Off when null.
+  const [compareId, setCompareId] = useState<string | null>(null);
+  const compare =
+    compareId && compareId !== renderId ? (detail?.renders.find((r) => r.id === compareId) ?? null) : null;
+  const toggleCompare = () => {
+    if (compareId) return setCompareId(null);
+    const list = detail?.renders ?? [];
+    const i = list.findIndex((r) => r.id === renderId);
+    // The version right after the current one in the list is the previous render.
+    setCompareId((list[i + 1] ?? list.find((r) => r.id !== renderId))?.id ?? null);
+  };
   const fps = timeline?.format.fps ?? 30;
   const scenes = timeline?.scenes ?? [];
   const selectedScene = selection?.kind === "scene" ? scenes.find((s) => s.id === selection.id) : undefined;
@@ -597,13 +608,32 @@ export function Editor({ projectId }: { projectId: string }) {
         <RenderControl projectId={projectId} onOpenRender={(id) => reloadDetail(id)} />
         {detail.renders.length > 0 && (
           <label className="version-select">
-            <span className="muted small">{t("editor.version")}</span>
+            <span className="muted small">{compare ? "A" : t("editor.version")}</span>
             <select value={renderId ?? ""} onChange={(e) => setRenderId(e.target.value)}>
               {detail.renders.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.label} · {date(r.createdAt)}
                 </option>
               ))}
+            </select>
+          </label>
+        )}
+        {detail.renders.length > 1 && (
+          <button className={`btn${compare ? " on" : " ghost"}`} onClick={toggleCompare} aria-pressed={Boolean(compare)}>
+            {t("editor.compare")}
+          </button>
+        )}
+        {compare && (
+          <label className="version-select compare-select">
+            <span className="muted small">B</span>
+            <select value={compare.id} onChange={(ev) => setCompareId(ev.target.value)}>
+              {detail.renders
+                .filter((r) => r.id !== renderId)
+                .map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.label} · {date(r.createdAt)}
+                  </option>
+                ))}
             </select>
           </label>
         )}
@@ -665,7 +695,7 @@ export function Editor({ projectId }: { projectId: string }) {
       </aside>
 
       <section className="center-col">
-        <Player render={render} controller={controller} onContext={openPlayerMenu} />
+        <Player render={render} compare={compare} controller={controller} onContext={openPlayerMenu} />
         <Transport
           controller={controller}
           loop={loop}

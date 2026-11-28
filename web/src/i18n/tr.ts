@@ -265,6 +265,7 @@ export const tr: Record<MessageKey, string> = {
   "render.cancel": "Render'ı iptal et",
   "render.ready": "{id} hazır",
   "render.failed": "Render başarısız",
+  "editor.compare": "Karşılaştır",
 
   "tool.Read": "Okudu",
   "tool.Write": "Yazdı",

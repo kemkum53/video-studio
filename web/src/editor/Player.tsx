@@ -5,12 +5,14 @@ import { t } from "../i18n";
 
 interface Props {
   render: Render | null;
+  compare: Render | null; // second version shown next to the first, muted and kept in sync
   controller: PlayerController;
   onContext: (x: number, y: number) => void;
 }
 
-export function Player({ render, controller, onContext }: Props) {
+export function Player({ render, compare, controller, onContext }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const followerRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -27,6 +29,39 @@ export function Player({ render, controller, onContext }: Props) {
   }, [controller, render?.url]);
 
   useEffect(() => () => controller.attach(null), [controller]);
+
+  // The compared version follows the main one: same time when paused or seeking, and
+  // playing along, nudged back when it drifts more than a frame and a half.
+  useEffect(() => {
+    const b = followerRef.current;
+    if (!b || !compare) return;
+    const store = controller.store;
+    const target = () => (store.getFrame() + 0.5) / controller.fps;
+    const sync = () => {
+      const playing = store.isPlaying();
+      const tA = target();
+      if (!playing) {
+        if (!b.paused) b.pause();
+        if (Math.abs(b.currentTime - tA) > 0.25 / controller.fps) b.currentTime = Math.min(tA, b.duration || tA);
+        return;
+      }
+      b.playbackRate = controller.rate;
+      if (tA >= (b.duration || Infinity)) {
+        if (!b.paused) b.pause();
+        return;
+      }
+      if (Math.abs(b.currentTime - tA) > 1.5 / controller.fps) b.currentTime = tA;
+      if (b.paused) void b.play().catch(() => undefined);
+    };
+    const onLoaded = () => sync();
+    b.addEventListener("loadedmetadata", onLoaded);
+    const off = store.subscribe(sync);
+    sync();
+    return () => {
+      off();
+      b.removeEventListener("loadedmetadata", onLoaded);
+    };
+  }, [controller, compare?.url]);
 
   // Wheel over the picture steps frames; Shift steps a second.
   useEffect(() => {
@@ -48,7 +83,7 @@ export function Player({ render, controller, onContext }: Props) {
   return (
     <div className="player">
       <div
-        className="player-stage"
+        className={`player-stage${compare ? " compare" : ""}`}
         ref={stageRef}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -56,7 +91,16 @@ export function Player({ render, controller, onContext }: Props) {
         }}
         onClick={() => controller.toggle()}
       >
-        <video ref={videoRef} key={render.url} src={render.url} preload="auto" playsInline />
+        <div className="pane">
+          <video ref={videoRef} key={render.url} src={render.url} preload="auto" playsInline />
+          {compare && <span className="pane-label">A · {render.label}</span>}
+        </div>
+        {compare && (
+          <div className="pane">
+            <video ref={followerRef} key={compare.url} src={compare.url} preload="auto" playsInline muted />
+            <span className="pane-label b">B · {compare.label}</span>
+          </div>
+        )}
       </div>
     </div>
   );

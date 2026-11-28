@@ -264,6 +264,7 @@ export const en = {
   "render.cancel": "Cancel render",
   "render.ready": "{id} ready",
   "render.failed": "Render failed",
+  "editor.compare": "Compare",
 
   "tool.Read": "Read",
   "tool.Write": "Wrote",
