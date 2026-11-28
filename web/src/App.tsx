@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Editor } from "./editor/Editor";
+import { useLang } from "./i18n";
 import { Projects } from "./pages/Projects";
 
 type Route = { name: "projects" } | { name: "editor"; id: string };
@@ -14,6 +15,8 @@ export function navigate(hash: string): void {
 }
 
 export function App() {
+  // Subscribing here re-renders the whole tree when the language changes.
+  useLang();
   const [route, setRoute] = useState<Route>(parseHash);
   useEffect(() => {
     const onHash = () => setRoute(parseHash());

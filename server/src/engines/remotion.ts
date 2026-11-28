@@ -1,8 +1,9 @@
-// Remotion adapter. Minimal on purpose: renders from out/, assets from public/.
-// Scenes come from the studio's scene manifest or from cut detection.
+// Remotion adapter: renders from out/, assets from public/. Tracks and scenes come from the
+// <render>.timeline.json the project writes next to each render (see templates/remotion).
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isDir, isFile, toPosix, walk } from "../fsutil.js";
+import { listCompositions, planRender } from "./remotion-render.js";
 import type { AssetFile, EngineAdapter, RenderFile } from "./types.js";
 
 async function usesRemotion(projectDir: string): Promise<boolean> {
@@ -55,4 +56,6 @@ export const remotion: EngineAdapter = {
     }
     return out;
   },
+  listCompositions,
+  planRender,
 };

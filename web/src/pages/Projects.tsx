@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
-import type { ProjectSummary } from "../../../shared/contract";
+import type { NewEngine, NewFormat, ProjectSummary } from "../../../shared/contract";
 import { api, ApiError, frameUrl } from "../api";
 import { navigate } from "../App";
 import { clock, date } from "../format";
+import { t, type MessageKey } from "../i18n";
 import { Modal } from "../ui/Modal";
+import { Segmented } from "../ui/Segmented";
 import { SettingsModal } from "../ui/SettingsModal";
+
+type Dialog = "settings" | "import" | "create" | null;
 
 export function Projects() {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [importing, setImporting] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [dialog, setDialog] = useState<Dialog>(null);
 
   const load = useCallback(() => {
     api
@@ -21,44 +24,45 @@ export function Projects() {
 
   useEffect(load, [load]);
 
+  const close = () => setDialog(null);
+  const opened = (id: string) => {
+    setDialog(null);
+    load();
+    navigate(`#/p/${id}`);
+  };
+
   return (
     <div className="page">
       <header className="topbar">
-        <div className="brand">Stüdyo</div>
+        <div className="brand">{t("projects.brand")}</div>
         <div className="spacer" />
-        <button className="btn ghost" onClick={() => setSettingsOpen(true)}>
-          Ayarlar
+        <button className="btn ghost" onClick={() => setDialog("settings")}>
+          {t("common.settings")}
         </button>
-        <button className="btn primary" onClick={() => setImporting(true)}>
-          İçe aktar
+        <button className="btn ghost" onClick={() => setDialog("import")}>
+          {t("projects.import")}
+        </button>
+        <button className="btn primary" onClick={() => setDialog("create")}>
+          {t("projects.new")}
         </button>
       </header>
 
       <main className="projects">
         <div className="projects-head">
-          <h1>Projeler</h1>
+          <h1>{t("projects.title")}</h1>
           {projects && <span className="muted">{projects.length}</span>}
         </div>
         {error && <div className="error-box">{error}</div>}
-        {!projects && !error && <div className="muted">Yükleniyor</div>}
-        {projects && projects.length === 0 && <div className="empty">Henüz proje yok</div>}
+        {!projects && !error && <div className="muted">{t("common.loading")}</div>}
+        {projects && projects.length === 0 && <div className="empty">{t("projects.empty")}</div>}
         <div className="grid">
           {projects?.map((p) => <ProjectCard key={p.id} p={p} />)}
         </div>
       </main>
 
-      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
-
-      {importing && (
-        <ImportModal
-          onClose={() => setImporting(false)}
-          onDone={(id) => {
-            setImporting(false);
-            load();
-            navigate(`#/p/${id}`);
-          }}
-        />
-      )}
+      {dialog === "settings" && <SettingsModal onClose={close} />}
+      {dialog === "import" && <ImportModal onClose={close} onDone={opened} />}
+      {dialog === "create" && <CreateModal onClose={close} onDone={opened} />}
     </div>
   );
 }
@@ -71,9 +75,10 @@ function ProjectCard({ p }: { p: ProjectSummary }) {
         {p.latestRenderId ? (
           <img src={frameUrl(p.id, { w: 360 })} alt="" loading="lazy" />
         ) : (
-          <div className="card-noimg">Render yok</div>
+          <div className="card-noimg">{t("common.noRender")}</div>
         )}
         <span className="badge engine">{p.engineLabel}</span>
+        {p.source === "linked" && <span className="badge linked">{t("projects.linked")}</span>}
         {p.duration !== null && <span className="badge dur">{clock(p.duration)}</span>}
       </div>
       <div className="card-body">
@@ -81,7 +86,7 @@ function ProjectCard({ p }: { p: ProjectSummary }) {
           {p.name}
         </div>
         <div className="card-meta">
-          <span>{p.renderCount} sürüm</span>
+          <span>{t("projects.versions", { n: p.renderCount })}</span>
           <span>{date(p.updatedAt)}</span>
         </div>
       </div>
@@ -89,14 +94,19 @@ function ProjectCard({ p }: { p: ProjectSummary }) {
   );
 }
 
-const IMPORT_ERRORS: Record<string, string> = {
-  not_found: "Klasör bulunamadı",
-  unknown_engine: "Bu klasörde tanınan bir video motoru yok",
-  path_required: "Klasör yolu gerekli",
+const IMPORT_ERRORS: Record<string, MessageKey> = {
+  not_found: "import.error.not_found",
+  unknown_engine: "import.error.unknown_engine",
+  path_required: "import.error.path_required",
+  already_inside: "import.error.already_inside",
+  exists: "import.error.exists",
 };
+
+type ImportMode = "copy" | "link";
 
 function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: (id: string) => void }) {
   const [path, setPath] = useState("");
+  const [mode, setMode] = useState<ImportMode>("copy");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -104,17 +114,22 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: (id: st
     setBusy(true);
     setError(null);
     try {
-      const res = await api.importProject(path);
+      const res = await api.importProject(path, mode);
       onDone(res.project.id);
     } catch (e) {
-      setError(e instanceof ApiError ? (IMPORT_ERRORS[e.code] ?? e.message) : String(e));
+      if (e instanceof ApiError) {
+        const key = IMPORT_ERRORS[e.code];
+        setError(key ? t(key) : e.message);
+      } else {
+        setError(String(e));
+      }
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Modal title="Proje içe aktar" dirty={path.trim() !== ""} onClose={onClose}>
+    <Modal title={t("import.title")} dirty={path.trim() !== ""} onClose={onClose}>
       <form
         className="form"
         onSubmit={(e) => {
@@ -123,19 +138,101 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: (id: st
         }}
       >
         <label className="field">
-          <span>Klasör</span>
+          <span>{t("import.folder")}</span>
           <input
             autoFocus
             value={path}
             onChange={(e) => setPath(e.target.value)}
-            placeholder="D:\videos\..."
+            placeholder="C:\videos\my-video"
             spellCheck={false}
           />
         </label>
+        <Segmented<ImportMode>
+          label={t("import.mode")}
+          value={mode}
+          disabled={busy}
+          onChange={setMode}
+          options={[
+            { value: "copy", label: t("import.copy") },
+            { value: "link", label: t("import.link") },
+          ]}
+        />
         {error && <div className="error-box">{error}</div>}
         <div className="form-actions">
           <button type="submit" className="btn primary" disabled={busy || !path.trim()}>
-            {busy ? "Aktarılıyor" : "İçe aktar"}
+            {busy ? (mode === "copy" ? t("import.copying") : t("import.importing")) : t("projects.import")}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function CreateModal({ onClose, onDone }: { onClose: () => void; onDone: (id: string) => void }) {
+  const [name, setName] = useState("");
+  const [engine, setEngine] = useState<NewEngine>("remotion");
+  const [format, setFormat] = useState<NewFormat>("portrait");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.createProject({ name: name.trim(), engine, format });
+      onDone(res.project.id);
+    } catch (e) {
+      if (e instanceof ApiError) setError(e.code === "invalid" ? t("create.error.invalid") : e.message);
+      else setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title={t("create.title")} dirty={name.trim() !== ""} onClose={onClose}>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) void submit();
+        }}
+      >
+        <label className="field">
+          <span>{t("create.name")}</span>
+          <input autoFocus required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <div className="field">
+          <span>{t("create.engine")}</span>
+          <Segmented<NewEngine>
+            label={t("create.engine")}
+            value={engine}
+            disabled={busy}
+            onChange={setEngine}
+            options={[
+              { value: "remotion", label: "Remotion" },
+              { value: "hyperframes", label: "HyperFrames" },
+            ]}
+          />
+        </div>
+        <div className="field">
+          <span>{t("create.format")}</span>
+          <Segmented<NewFormat>
+            label={t("create.format")}
+            value={format}
+            disabled={busy}
+            onChange={setFormat}
+            options={[
+              { value: "portrait", label: t("create.portrait") },
+              { value: "landscape", label: t("create.landscape") },
+              { value: "square", label: t("create.square") },
+            ]}
+          />
+        </div>
+        {error && <div className="error-box">{error}</div>}
+        <div className="form-actions">
+          <button type="submit" className="btn primary" disabled={busy || !name.trim()}>
+            {busy ? t("create.creating") : t("create.submit")}
           </button>
         </div>
       </form>

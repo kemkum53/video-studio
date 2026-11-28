@@ -1,20 +1,14 @@
 import { useMemo, useState, type ReactNode } from "react";
 import type { Asset, AssetKind, EditItem, ProjectDetail, Render, Scene, Timeline } from "../../../shared/contract";
 import { bytes, date, ratio, seconds, timecode } from "../format";
-import { EDIT_LABEL, editTag, sceneAt } from "./edits";
-import { sceneName, TRACK_LABEL } from "./Timeline";
+import { editLabel, editTag, sceneAt } from "./edits";
+import { sceneName, trackLabel } from "./Timeline";
+import { t } from "../i18n";
 import type { PlayerController } from "./controller";
 import type { Selection } from "./types";
 
 // ---------- assets ----------
 
-const KIND_LABEL: Record<AssetKind, string> = {
-  image: "Görseller",
-  video: "Videolar",
-  audio: "Sesler",
-  font: "Fontlar",
-  other: "Diğer",
-};
 const KIND_ORDER: AssetKind[] = ["image", "video", "audio", "font", "other"];
 
 export function AssetsPanel({
@@ -34,11 +28,11 @@ export function AssetsPanel({
 
   return (
     <div className="panel-scroll">
-        {groups.length === 0 && <div className="muted pad">Varlık yok</div>}
+        {groups.length === 0 && <div className="muted pad">{t("assets.empty")}</div>}
         {groups.map((g) => (
           <section key={g.kind} className="asset-group">
             <div className="asset-group-head">
-              {KIND_LABEL[g.kind]} <span className="muted">{g.items.length}</span>
+              {t(`assets.${g.kind}`)} <span className="muted">{g.items.length}</span>
             </div>
             <div className={g.kind === "image" ? "asset-grid" : "asset-list"}>
               {g.items.map((a) => {
@@ -97,7 +91,7 @@ export function EditsPanel({
   return (
     <>
       <div className="panel-scroll">
-        {edits.length === 0 && <div className="muted pad">Düzenleme yok</div>}
+        {edits.length === 0 && <div className="muted pad">{t("edits.empty")}</div>}
         <div className="edit-list">
           {edits.map((e) => {
             const sc = sceneAt(scenes, e.start);
@@ -108,7 +102,7 @@ export function EditsPanel({
                 <span className="edit-main">
                   <span className="edit-top">
                     <b>
-                      <span className="edit-ref">{editTag(e)}</span> {EDIT_LABEL[e.kind]}
+                      <span className="edit-ref">{editTag(e)}</span> {editLabel(e.kind)}
                     </b>
                     <span className="mono">
                       {f(e.start)}
@@ -132,10 +126,10 @@ export function EditsPanel({
             window.setTimeout(() => setCopied(null), 2000);
           }}
         >
-          Claude için kopyala
+          {t("edits.copy")}
         </button>
-        {copied === "ok" && <span className="muted small">Kopyalandı</span>}
-        {copied === "fail" && <span className="error-text small">Kopyalanamadı</span>}
+        {copied === "ok" && <span className="muted small">{t("edits.copied")}</span>}
+        {copied === "fail" && <span className="error-text small">{t("edits.copyFailed")}</span>}
       </div>
     </>
   );
@@ -185,23 +179,23 @@ export function Inspector({
       return (
         <div className="inspector">
           <div className="insp-title">
-            <span className={`edit-dot edit-${e.kind}`} /> <span className="edit-ref">{editTag(e)}</span> {EDIT_LABEL[e.kind]}
+            <span className={`edit-dot edit-${e.kind}`} /> <span className="edit-ref">{editTag(e)}</span> {editLabel(e.kind)}
           </div>
           {f1 === null ? (
-            <Row k="Kare" v={`${timecode(f0, fps)} · ${f0}`} />
+            <Row k={t("insp.frame")} v={`${timecode(f0, fps)} · ${f0}`} />
           ) : (
             <>
-              <Row k="Giriş" v={`${timecode(f0, fps)} · ${f0}`} />
-              <Row k="Çıkış" v={`${timecode(f1, fps)} · ${f1}`} />
-              <Row k="Süre" v={`${f1 - f0 + 1} kare · ${seconds((f1 - f0 + 1) / fps, 2)}`} />
+              <Row k={t("insp.in")} v={`${timecode(f0, fps)} · ${f0}`} />
+              <Row k={t("insp.out")} v={`${timecode(f1, fps)} · ${f1}`} />
+              <Row k={t("insp.duration")} v={t("insp.framesThenTime", { n: String(f1 - f0 + 1), time: seconds((f1 - f0 + 1) / fps, 2) })} />
             </>
           )}
-          {sc && <Row k="Sahne" v={sceneName(sc.scene, sc.index)} />}
-          {e.renderId && <Row k="Sürüm" v={e.renderId} />}
+          {sc && <Row k={t("insp.scene")} v={sceneName(sc.scene, sc.index)} />}
+          {e.renderId && <Row k={t("insp.version")} v={e.renderId} />}
           <textarea
             key={e.id}
             className="insp-textarea"
-            placeholder="Not"
+            placeholder={t("insp.note")}
             rows={4}
             autoFocus={focusEditId === e.id}
             defaultValue={e.note}
@@ -209,10 +203,10 @@ export function Inspector({
           />
           <div className="insp-actions">
             <button className="btn" onClick={() => controller.seekTime(e.start)}>
-              Git
+              {t("insp.go")}
             </button>
             <button className="btn danger-ghost" onClick={() => onDeleteEdit(e.id)}>
-              Sil
+              {t("common.delete")}
             </button>
           </div>
         </div>
@@ -227,17 +221,17 @@ export function Inspector({
       return (
         <div className="inspector">
           <div className="insp-title">{sceneName(s, index)}</div>
-          <Row k="Başlangıç" v={timecode(frameOf(s.start), fps)} />
-          <Row k="Bitiş" v={timecode(frameOf(s.end), fps)} />
-          <Row k="Süre" v={`${seconds(s.end - s.start, 2)} · ${frameOf(s.end) - frameOf(s.start)} kare`} />
-          <Row k="Kaynak" v={s.source === "manifest" ? "Sahne listesi" : "Kesme tespiti"} />
+          <Row k={t("insp.start")} v={timecode(frameOf(s.start), fps)} />
+          <Row k={t("insp.end")} v={timecode(frameOf(s.end), fps)} />
+          <Row k={t("insp.duration")} v={t("insp.timeThenFrames", { time: seconds(s.end - s.start, 2), n: String(frameOf(s.end) - frameOf(s.start)) })} />
+          <Row k={t("insp.source")} v={s.source === "manifest" ? t("insp.sourceManifest") : t("insp.sourceDetected")} />
           {s.notes && <div className="insp-notes">{s.notes}</div>}
           <div className="insp-actions">
             <button className="btn" onClick={() => controller.seekTime(s.start)}>
-              Başa git
+              {t("insp.goStart")}
             </button>
             <button className="btn" onClick={() => controller.seekFrame(frameOf(s.end) - 1)}>
-              Sona git
+              {t("insp.goEnd")}
             </button>
           </div>
         </div>
@@ -251,20 +245,20 @@ export function Inspector({
     if (track && c) {
       return (
         <div className="inspector">
-          <div className="insp-title">{c.text ? `${TRACK_LABEL[track.kind]} · ${c.label}` : c.label}</div>
-          {!c.text && <Row k="Kanal" v={TRACK_LABEL[track.kind]} />}
+          <div className="insp-title">{c.text ? `${trackLabel(track.kind)} · ${c.label}` : c.label}</div>
+          {!c.text && <Row k={t("insp.track")} v={trackLabel(track.kind)} />}
           {c.text && <div className="insp-notes">{c.text}</div>}
-          <Row k="Başlangıç" v={timecode(frameOf(c.start), fps)} />
-          <Row k="Bitiş" v={timecode(frameOf(c.end), fps)} />
-          <Row k="Süre" v={seconds(c.end - c.start, 2)} />
-          {c.mediaStart !== undefined && <Row k="Kaynakta başlangıç" v={seconds(c.mediaStart, 2)} />}
-          {c.volume !== undefined && <Row k="Seviye" v={c.volume} />}
-          {c.gain && <Row k="Seviye noktası" v={c.gain.length} />}
-          {c.src && <Row k="Dosya" v={<code>{c.src}</code>} />}
+          <Row k={t("insp.start")} v={timecode(frameOf(c.start), fps)} />
+          <Row k={t("insp.end")} v={timecode(frameOf(c.end), fps)} />
+          <Row k={t("insp.duration")} v={seconds(c.end - c.start, 2)} />
+          {c.mediaStart !== undefined && <Row k={t("insp.mediaStart")} v={seconds(c.mediaStart, 2)} />}
+          {c.volume !== undefined && <Row k={t("insp.level")} v={c.volume} />}
+          {c.gain && <Row k={t("insp.gainPoints")} v={c.gain.length} />}
+          {c.src && <Row k={t("insp.file")} v={<code>{c.src}</code>} />}
           {c.url && c.kind === "audio" && <audio className="insp-audio" controls src={c.url} preload="none" />}
           <div className="insp-actions">
             <button className="btn" onClick={() => controller.seekTime(c.start)}>
-              Başa git
+              {t("insp.goStart")}
             </button>
           </div>
         </div>
@@ -281,24 +275,24 @@ export function Inspector({
           {a.kind === "image" && <img className="insp-preview" src={a.url} alt="" />}
           {a.kind === "audio" && <audio className="insp-audio" controls src={a.url} preload="none" />}
           {a.kind === "video" && <video className="insp-preview" controls src={a.url} preload="metadata" />}
-          <Row k="Yol" v={<code>{a.path}</code>} />
-          <Row k="Boyut" v={bytes(a.sizeBytes)} />
+          <Row k={t("insp.path")} v={<code>{a.path}</code>} />
+          <Row k={t("insp.size")} v={bytes(a.sizeBytes)} />
         </div>
       );
     }
   }
 
-  if (!render) return <div className="inspector muted">Render yok</div>;
+  if (!render) return <div className="inspector muted">{t("common.noRender")}</div>;
   return (
     <div className="inspector">
       <div className="insp-title">{render.label}</div>
-      <Row k="Çözünürlük" v={`${render.format.width}×${render.format.height} · ${ratio(render.format.width, render.format.height)}`} />
-      <Row k="Kare hızı" v={`${render.format.fps} fps`} />
-      <Row k="Süre" v={seconds(render.duration, 2)} />
-      <Row k="Boyut" v={bytes(render.sizeBytes)} />
-      <Row k="Tarih" v={date(render.createdAt)} />
-      <Row k="Motor" v={detail.project.engineLabel} />
-      <Row k="Klasör" v={<code>{detail.project.path}</code>} />
+      <Row k={t("insp.resolution")} v={`${render.format.width}×${render.format.height} · ${ratio(render.format.width, render.format.height)}`} />
+      <Row k={t("insp.frameRate")} v={`${render.format.fps} fps`} />
+      <Row k={t("insp.duration")} v={seconds(render.duration, 2)} />
+      <Row k={t("insp.size")} v={bytes(render.sizeBytes)} />
+      <Row k={t("insp.date")} v={date(render.createdAt)} />
+      <Row k={t("insp.engine")} v={detail.project.engineLabel} />
+      <Row k={t("insp.folder")} v={<code>{detail.project.path}</code>} />
     </div>
   );
 }

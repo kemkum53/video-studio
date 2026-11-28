@@ -4,7 +4,8 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { query, type CanUseTool, type Query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { createSdkMcpServer, query, tool, type CanUseTool, type Query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { z } from "zod";
 import type { ChatEvent, ChatItem, ChatState, ProviderTest } from "../../shared/contract.js";
 import { AGENT_MAX_TURNS, DATA_DIR } from "./config.js";
 import { isInside, toPosix } from "./fsutil.js";
@@ -12,6 +13,7 @@ import { detail, requireEntry } from "./projects.js";
 import type { RegistryEntry } from "./registry.js";
 import { connection } from "./settings.js";
 import { takeSnapshot } from "./snapshots.js";
+import { cancelJob, enqueue, listJobs, waitForJob } from "./render.js";
 
 interface StoredChat {
   sessionId: string | null;
@@ -114,19 +116,54 @@ export async function broadcastState(): Promise<void> {
 
 // ---------- prompt ----------
 
-function systemAppend(entry: RegistryEntry, engineLabel: string): string {
+// Tools the studio gives the agent, served in-process.
+const STUDIO_SERVER = "studio";
+const STUDIO_RENDER_TOOL = `mcp__${STUDIO_SERVER}__render`;
+
+function studioTools(projectId: string) {
+  return createSdkMcpServer({
+    name: STUDIO_SERVER,
+    version: "1.0.0",
+    tools: [
+      tool(
+        "render",
+        "Render a new version of this video in the studio and wait until it is done. Returns the new render id and file. " +
+          "Rendering takes from seconds to several minutes; the user sees progress in the studio.",
+        {
+          quality: z.enum(["draft", "final"]).optional().describe("final (default) or draft: half scale, faster"),
+          composition: z.string().optional().describe("Remotion composition id; omit for the default one"),
+        },
+        async (args) => {
+          const job = await enqueue(projectId, { ...args, requestedBy: "agent" });
+          const done = await waitForJob(job.id);
+          if (done.status === "done") {
+            return { content: [{ type: "text", text: `Rendered ${done.renderId} (${done.quality}).` }] };
+          }
+          const why = done.status === "canceled" ? "The render was canceled." : `Render failed: ${done.error ?? "unknown error"}`;
+          const tail = done.log.slice(-15).join("\n");
+          return { content: [{ type: "text", text: `${why}\nLast output:\n${tail}` }], isError: true };
+        },
+      ),
+    ],
+  });
+}
+
+export type ReplyLang = "en" | "tr";
+const LANG_NAME: Record<ReplyLang, string> = { en: "English", tr: "Turkish" };
+
+function systemAppend(entry: RegistryEntry, engineLabel: string, lang: ReplyLang): string {
   return [
     "You are working inside Video Studio, a local editor where the user reviews renders frame by frame.",
     `The working directory is the folder of the video project "${entry.name}" (engine: ${engineLabel}).`,
     "The user may attach an edit list from the studio. Timecodes are HH:MM:SS:FF at the project frame rate;",
     "frame ranges are inclusive. Each item names the render it was placed on and the scene it falls in.",
     "Change the project source to carry out the request. When the change affects the picture or sound,",
-    "render a new version next to the existing ones, using the next version number and the same file name",
-    "pattern, so the studio lists it. Never overwrite or delete existing renders.",
-    "After each render, if package.json has a \"timeline\" script, run it for the new file",
-    "(npm run timeline -- <Composition> <render.mp4>) so the studio shows its voice lines and scenes.",
-    "Only change files inside the project folder.",
-    "Reply to the user in Turkish, briefly: what you changed, what you rendered, and anything you could not do.",
+    `render a new version with the ${STUDIO_RENDER_TOOL} tool. The studio names the file, shows progress to the`,
+    "user and records the timeline of that render. Do not run render commands yourself (npx remotion render,",
+    "npx hyperframes render, npm run render). Use quality \"draft\" only when the user asks for a quick look.",
+    "To check a single frame you may still render stills or extract frames into a temporary folder.",
+    "Never overwrite or delete existing renders. Only change files inside the project folder.",
+    `Reply to the user in ${LANG_NAME[lang]}, briefly: what you changed, what you rendered, and anything you could not do.`,
   ].join("\n");
 }
 
@@ -138,6 +175,7 @@ function permissions(root: string): CanUseTool {
       if (target && isInside(root, path.resolve(root, target))) return { behavior: "allow", updatedInput: input };
       return { behavior: "deny", message: "Only files inside the project folder can be changed." };
     }
+    if (toolName.startsWith(`mcp__${STUDIO_SERVER}__`)) return { behavior: "allow", updatedInput: input };
     return { behavior: "allow", updatedInput: input };
   };
 }
@@ -173,7 +211,7 @@ function toolDetail(root: string, name: string, input: Record<string, unknown>):
 
 // ---------- turns ----------
 
-export async function send(projectId: string, text: string, brief?: string): Promise<void> {
+export async function send(projectId: string, text: string, brief?: string, lang: ReplyLang = "en"): Promise<void> {
   const conn = await connection();
   if (!conn) throw new AgentNotConfigured("no model provider is set up");
   const s = await load(projectId);
@@ -206,9 +244,10 @@ export async function send(projectId: string, text: string, brief?: string): Pro
         includePartialMessages: true,
         maxTurns: AGENT_MAX_TURNS,
         settingSources: ["user", "project", "local"],
-        systemPrompt: { type: "preset", preset: "claude_code", append: systemAppend(entry, before.project.engineLabel) },
+        systemPrompt: { type: "preset", preset: "claude_code", append: systemAppend(entry, before.project.engineLabel, lang) },
         permissionMode: "default",
         canUseTool: permissions(entry.path),
+        mcpServers: { [STUDIO_SERVER]: studioTools(projectId) },
         env: conn.env,
         stderr: (d) => process.stderr.write(`[agent ${projectId}] ${d}`),
       },
@@ -341,6 +380,10 @@ export async function stop(projectId: string): Promise<boolean> {
   const s = await load(projectId);
   if (!s.running) return false;
   s.stopRequested = true;
+  // A render the agent started for this turn goes with it.
+  for (const job of listJobs(projectId)) {
+    if (job.requestedBy === "agent" && !job.finishedAt) cancelJob(job.id);
+  }
   await s.running.interrupt().catch(() => undefined);
   return true;
 }

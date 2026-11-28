@@ -8,6 +8,7 @@ import path from "node:path";
 import { parse, type HTMLElement } from "node-html-parser";
 import type { Clip, ClipKind, GainPoint, Track, TrackKind } from "../../../shared/contract.js";
 import { isDir, isFile, toPosix, walk } from "../fsutil.js";
+import { listCompositions, planRender } from "./hyperframes-render.js";
 import type { AssetFile, EngineAdapter, EngineTimeline, RenderFile } from "./types.js";
 
 async function compositionDir(projectDir: string): Promise<string | null> {
@@ -197,4 +198,11 @@ export const hyperframes: EngineAdapter = {
   },
   readTimeline,
   listAssets,
+  listCompositions,
+  async planRender(projectDir, opts) {
+    const compDir = await compositionDir(projectDir);
+    if (!compDir) throw new Error("no HyperFrames composition (index.html) found");
+    const { duration } = await readTimeline(projectDir);
+    return planRender(projectDir, compDir, duration, opts);
+  },
 };

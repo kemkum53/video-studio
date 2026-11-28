@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { t } from "../i18n";
 
 interface Props {
   title: string;
@@ -31,20 +32,20 @@ export function Modal({ title, dirty, onClose, children }: Props) {
       <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
         <header className="modal-head">
           <h2>{title}</h2>
-          <button className="icon-btn" aria-label="Kapat" onClick={requestClose}>
+          <button className="icon-btn" aria-label={t("common.close")} onClick={requestClose}>
             ✕
           </button>
         </header>
         <div className="modal-body">{children}</div>
         {asking && (
           <div className="modal-confirm">
-            <span>Yazdıkların kaybolacak.</span>
+            <span>{t("common.discardChanges")}</span>
             <div className="row-gap">
               <button className="btn" onClick={() => setAsking(false)}>
-                Geri dön
+                {t("common.goBack")}
               </button>
               <button className="btn danger" onClick={onClose}>
-                Kapat
+                {t("common.close")}
               </button>
             </div>
           </div>

@@ -5,7 +5,9 @@ import { DATA_DIR, HOST, PORT } from "./config.js";
 import { isFile, isInside } from "./fsutil.js";
 import { frame, peaks, probe } from "./media.js";
 import { detail, findRender, NotFound, requireEntry, summary, timeline } from "./projects.js";
-import { ImportError, importProject, listEntries } from "./registry.js";
+import { ImportError, importProject, listEntries, unlinkProject } from "./registry.js";
+import { CreateError, createProject } from "./create.js";
+import { cancelJob, compositions, enqueue, listJobs, RenderError, subscribeJobs } from "./render.js";
 import { InvalidEdits, readEdits, writeEdits } from "./edits.js";
 import {
   AgentBusy,
@@ -31,6 +33,10 @@ await app.register(fastifyStatic, { root: DATA_DIR, serve: false });
 app.setErrorHandler((err, _req, reply) => {
   if (err instanceof NotFound) return reply.code(404).send({ error: "not_found", message: err.message });
   if (err instanceof ImportError) return reply.code(400).send({ error: err.code, message: err.message });
+  if (err instanceof RenderError) return reply.code(400).send({ error: "render", message: err.message });
+  if (err instanceof CreateError) {
+    return reply.code(err.code === "invalid" ? 400 : 502).send({ error: err.code, message: err.message });
+  }
   if (err instanceof InvalidEdits) return reply.code(400).send({ error: "invalid_edits", message: err.message });
   if (err instanceof AgentBusy) return reply.code(409).send({ error: "agent_busy", message: err.message });
   if (err instanceof AgentNotConfigured) return reply.code(503).send({ error: "agent_not_configured", message: err.message });
@@ -59,11 +65,26 @@ app.get("/api/projects", async () => {
   return out;
 });
 
-app.post<{ Body: { path?: string } }>("/api/projects/import", async (req, reply) => {
+// Copy (default) puts the project into the studio projects folder; link reads it in place.
+app.post<{ Body: { path?: string; mode?: string } }>("/api/projects/import", async (req, reply) => {
   const dir = req.body?.path?.trim();
   if (!dir) return reply.code(400).send({ error: "path_required", message: "path is required" });
-  const { entry, created } = await importProject(dir);
+  const mode = req.body?.mode === "link" ? "link" : "copy";
+  const { entry, created } = await importProject(dir, mode);
   return reply.code(created ? 201 : 200).send({ created, project: await summary(entry) });
+});
+
+app.post<{ Body: { name?: unknown; engine?: unknown; format?: unknown } }>("/api/projects", async (req, reply) => {
+  const entry = await createProject(req.body ?? {});
+  return reply.code(201).send({ created: true, project: await summary(entry) });
+});
+
+// Only linked projects can be removed from the list; their folder stays where it is.
+app.delete<{ Params: { id: string } }>("/api/projects/:id", async (req, reply) => {
+  if (!(await unlinkProject(req.params.id))) {
+    return reply.code(404).send({ error: "not_found", message: "not a linked project" });
+  }
+  return { ok: true };
 });
 
 app.get<{ Params: { id: string } }>("/api/projects/:id", async (req) => detail(req.params.id));
@@ -122,6 +143,43 @@ app.put<{ Params: { id: string }; Body: { items?: unknown } }>("/api/projects/:i
   return writeEdits(req.params.id, req.body?.items);
 });
 
+// ---------- renders ----------
+
+app.get<{ Params: { id: string } }>("/api/projects/:id/compositions", async (req) => compositions(req.params.id));
+
+app.post<{ Params: { id: string }; Body: { quality?: unknown; composition?: unknown } }>(
+  "/api/projects/:id/renders",
+  async (req, reply) => {
+    const job = await enqueue(req.params.id, { ...req.body, requestedBy: "user" });
+    return reply.code(202).send(job);
+  },
+);
+
+app.get<{ Querystring: { project?: string } }>("/api/jobs", async (req) => listJobs(req.query.project));
+
+app.post<{ Params: { jid: string } }>("/api/jobs/:jid/cancel", async (req, reply) => {
+  if (!cancelJob(req.params.jid)) return reply.code(404).send({ error: "not_found", message: "no such running job" });
+  return { ok: true };
+});
+
+// Server-sent events: the full job list first, then one event per job change.
+app.get("/api/jobs/stream", async (req, reply) => {
+  reply.hijack();
+  const res = reply.raw;
+  res.writeHead(200, {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "no-cache",
+    connection: "keep-alive",
+    "x-accel-buffering": "no",
+  });
+  const off = subscribeJobs((e) => res.write(`data: ${JSON.stringify(e)}\n\n`));
+  const ping = setInterval(() => res.write(": ping\n\n"), 15000);
+  req.raw.on("close", () => {
+    clearInterval(ping);
+    off();
+  });
+});
+
 // ---------- agent chat ----------
 
 app.get<{ Params: { id: string } }>("/api/projects/:id/chat", async (req) => {
@@ -148,13 +206,13 @@ app.get<{ Params: { id: string } }>("/api/projects/:id/chat/stream", async (req,
   });
 });
 
-app.post<{ Params: { id: string }; Body: { text?: string; brief?: string } }>(
+app.post<{ Params: { id: string }; Body: { text?: string; brief?: string; lang?: string } }>(
   "/api/projects/:id/chat",
   async (req, reply) => {
     const text = (req.body?.text ?? "").trim();
     const brief = req.body?.brief?.trim() || undefined;
     if (!text && !brief) return reply.code(400).send({ error: "text_required", message: "text is required" });
-    await send(req.params.id, text, brief);
+    await send(req.params.id, text, brief, req.body?.lang === "tr" ? "tr" : "en");
     return reply.code(202).send({ ok: true });
   },
 );

@@ -17,7 +17,8 @@ import { api, frameUrl } from "../api";
 import { timecode } from "../format";
 import { useFrame, usePlaying } from "../playhead";
 import type { PlayerController } from "./controller";
-import { EDIT_LABEL, editTag } from "./edits";
+import { editLabel, editTag } from "./edits";
+import { t } from "../i18n";
 import { Icon } from "../ui/Icon";
 import type { ContextTarget, InOut, Selection } from "./types";
 
@@ -36,14 +37,9 @@ const WHEEL_STEP = 1.15;
 const WHEEL_STEP_FINE = 1.03;
 export const TRACK_SCALES = [0.6, 0.8, 1, 1.3, 1.7, 2.2];
 
-export const TRACK_LABEL: Record<TrackKind, string> = {
-  video: "Video",
-  image: "Görsel",
-  caption: "Katman",
-  voice: "Seslendirme",
-  music: "Müzik",
-  audio: "Ses",
-};
+export function trackLabel(kind: TrackKind): string {
+  return t(`track.${kind}`);
+}
 
 interface Props {
   projectId: string;
@@ -71,7 +67,7 @@ export interface TimelineHandle {
 }
 
 export function sceneName(scene: Scene, index: number): string {
-  return scene.label ? `${index + 1} ${scene.label}` : `Sahne ${index + 1}`;
+  return scene.label ? `${index + 1} ${scene.label}` : t("timeline.scene", { n: String(index + 1) });
 }
 
 export function Timeline({
@@ -225,7 +221,7 @@ export function Timeline({
   const rows: Array<{ key: string; label: string; height: number; render: () => ReactNode }> = [];
   rows.push({
     key: "scenes",
-    label: data.sceneSource === "detected" ? "Sahneler · otomatik" : "Sahneler",
+    label: data.sceneSource === "detected" ? t("timeline.scenesAuto") : t("timeline.scenes"),
     height: Math.round(SCENE_H * trackScale),
     render: () => (
       <SceneTrack
@@ -244,7 +240,7 @@ export function Timeline({
   });
   rows.push({
     key: "strip",
-    label: "Görüntü",
+    label: t("timeline.picture"),
     height: Math.round(STRIP_H * trackScale),
     render: () => (
       <Filmstrip
@@ -261,7 +257,7 @@ export function Timeline({
     const isAudio = track.kind === "voice" || track.kind === "music" || track.kind === "audio";
     rows.push({
       key: track.id,
-      label: TRACK_LABEL[track.kind],
+      label: trackLabel(track.kind),
       height: Math.round((isAudio ? AUDIO_H : CAPTION_H) * trackScale),
       render: () => (
         <ClipTrack
@@ -284,12 +280,12 @@ export function Timeline({
         <div className="spacer" />
         <InOutReadout inOut={inOut} fps={data.format.fps} />
         <span className="tool-sep" />
-        <button className="icon-btn sm" title="Kanalları alçalt" aria-label="Kanalları alçalt" disabled={trackScale <= TRACK_SCALES[0]}
+        <button className="icon-btn sm" title={t("timeline.tracksLower")} aria-label={t("timeline.tracksLower")} disabled={trackScale <= TRACK_SCALES[0]}
           onClick={() => onTrackScale(stepScale(trackScale, -1))}><Icon name="rows-lower" /></button>
-        <button className="icon-btn sm" title="Kanalları yükselt" disabled={trackScale >= TRACK_SCALES[TRACK_SCALES.length - 1]}
-          onClick={() => onTrackScale(stepScale(trackScale, 1))} aria-label="Kanalları yükselt"><Icon name="rows-higher" /></button>
+        <button className="icon-btn sm" title={t("timeline.tracksHigher")} disabled={trackScale >= TRACK_SCALES[TRACK_SCALES.length - 1]}
+          onClick={() => onTrackScale(stepScale(trackScale, 1))} aria-label={t("timeline.tracksHigher")}><Icon name="rows-higher" /></button>
         <span className="tool-sep" />
-        <button className="icon-btn sm" title="Uzaklaştır (-)" aria-label="Uzaklaştır" onClick={() => zoomBy(1 / ZOOM_STEP)}><Icon name="zoom-out" /></button>
+        <button className="icon-btn sm" title={`${t("timeline.zoomOut")} (-)`} aria-label={t("timeline.zoomOut")} onClick={() => zoomBy(1 / ZOOM_STEP)}><Icon name="zoom-out" /></button>
         <input
           type="range"
           min={Math.log(MIN_ZOOM)}
@@ -298,19 +294,19 @@ export function Timeline({
           value={Math.log(pxPerSec)}
           onChange={(e) => onZoom(Math.exp(Number(e.target.value)))}
         />
-        <button className="icon-btn sm" title="Yakınlaştır (+)" aria-label="Yakınlaştır" onClick={() => zoomBy(ZOOM_STEP)}><Icon name="zoom-in" /></button>
-        <button className="tool" title="Sığdır (Z)" onClick={fitAll}>
-          <span>Sığdır</span>
+        <button className="icon-btn sm" title={`${t("timeline.zoomIn")} (+)`} aria-label={t("timeline.zoomIn")} onClick={() => zoomBy(ZOOM_STEP)}><Icon name="zoom-in" /></button>
+        <button className="tool" title={`${t("timeline.fit")} (Z)`} onClick={fitAll}>
+          <span>{t("timeline.fit")}</span>
           <kbd>Z</kbd>
         </button>
-        <span className="muted small zoom-value">{Math.round(pxPerSec)} px/sn</span>
+        <span className="muted small zoom-value">{t("timeline.pxPerSec", { n: String(Math.round(pxPerSec)) })}</span>
       </div>
       <div className="timeline-body" ref={bodyRef}>
         <div className="timeline-scroll" ref={scrollRef}>
           <div className="timeline-grid" style={{ width: HEADER_W + width }}>
           <div className="track-headers" style={{ width: HEADER_W }} onContextMenu={(e) => e.preventDefault()}>
             <div className="header-corner" style={{ height: RULER_H }}>
-              İşaretler
+              {t("timeline.marks")}
             </div>
             {rows.map((r) => (
               <div key={r.key} className="track-header" style={{ height: r.height }}>
@@ -357,8 +353,8 @@ function InOutReadout({ inOut, fps }: { inOut: InOut; fps: number }) {
   const len = inFrame !== null && outFrame !== null ? outFrame - inFrame + 1 : null;
   return (
     <span className="inout-readout">
-      <b>G</b> {f(inFrame)} <b>Ç</b> {f(outFrame)}
-      {len !== null && <span className="muted"> · {len} kare</span>}
+      <b>{t("timeline.inShort")}</b> {f(inFrame)} <b>{t("timeline.outShort")}</b> {f(outFrame)}
+      {len !== null && <span className="muted"> · {t("timeline.frames", { n: String(len) })}</span>}
     </span>
   );
 }
@@ -403,7 +399,7 @@ function RulerMarks({
   return (
     <>
       {edits.map((e) => {
-        const name = `${editTag(e)} ${EDIT_LABEL[e.kind]}`;
+        const name = `${editTag(e)} ${editLabel(e.kind)}`;
         const title = e.note ? `${name}: ${e.note}` : name;
         const cls = `${selectedId === e.id ? "selected" : ""} edit-${e.kind}`;
         const stop = (ev: ReactPointerEvent) => ev.stopPropagation();
@@ -418,7 +414,7 @@ function RulerMarks({
             onClick={() => onSelect(e)}
           >
             <b>{editTag(e)}</b>
-            <span>{e.note || EDIT_LABEL[e.kind]}</span>
+            <span>{e.note || editLabel(e.kind)}</span>
           </button>
         ) : (
           <button

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Render } from "../../../shared/contract";
 import type { PlayerController } from "./controller";
+import { t } from "../i18n";
 
 interface Props {
   render: Render | null;
@@ -42,7 +43,7 @@ export function Player({ render, controller, onContext }: Props) {
     return () => el.removeEventListener("wheel", onWheel);
   }, [controller, render?.url]);
 
-  if (!render) return <div className="player empty">Render yok</div>;
+  if (!render) return <div className="player empty">{t("common.noRender")}</div>;
 
   return (
     <div className="player">

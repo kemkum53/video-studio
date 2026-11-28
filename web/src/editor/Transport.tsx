@@ -3,6 +3,7 @@ import { timecode } from "../format";
 import { Icon } from "../ui/Icon";
 import { useFrame, usePlaying } from "../playhead";
 import type { PlayerController } from "./controller";
+import { t } from "../i18n";
 
 interface Props {
   controller: PlayerController;
@@ -31,25 +32,25 @@ export function Transport(props: Props) {
         </span>
       </div>
       <div className="transport-btns">
-        <button className="icon-btn" title="Önceki sahne (↑)" onClick={onPrevScene}>
+        <button className="icon-btn" title={t("transport.prevScene")} onClick={onPrevScene}>
           ⏮
         </button>
-        <button className="icon-btn" title="1 sn geri (Shift ←)" onClick={() => controller.step(-Math.round(fps))}>
+        <button className="icon-btn" title={t("transport.backSecond")} onClick={() => controller.step(-Math.round(fps))}>
           «
         </button>
-        <button className="icon-btn" title="1 kare geri (←)" onClick={() => controller.step(-1)}>
+        <button className="icon-btn" title={t("transport.backFrame")} onClick={() => controller.step(-1)}>
           ‹
         </button>
-        <button className="icon-btn play" title="Oynat / durdur (Boşluk)" onClick={() => controller.toggle()}>
+        <button className="icon-btn play" title={t("transport.playPause")} onClick={() => controller.toggle()}>
           {playing ? "❚❚" : "▶"}
         </button>
-        <button className="icon-btn" title="1 kare ileri (→)" onClick={() => controller.step(1)}>
+        <button className="icon-btn" title={t("transport.forwardFrame")} onClick={() => controller.step(1)}>
           ›
         </button>
-        <button className="icon-btn" title="1 sn ileri (Shift →)" onClick={() => controller.step(Math.round(fps))}>
+        <button className="icon-btn" title={t("transport.forwardSecond")} onClick={() => controller.step(Math.round(fps))}>
           »
         </button>
-        <button className="icon-btn" title="Sonraki sahne (↓)" onClick={onNextScene}>
+        <button className="icon-btn" title={t("transport.nextScene")} onClick={onNextScene}>
           ⏭
         </button>
       </div>
@@ -57,18 +58,18 @@ export function Transport(props: Props) {
         <button
           className={`chip ${loop ? "on" : ""}`}
           disabled={!canLoop}
-          title="Seçili sahneyi döngüle"
+          title={t("transport.loopTitle")}
           onClick={onToggleLoop}
         >
-          Sahne döngüsü
+          {t("transport.loop")}
         </button>
         <button
           className={`chip ${props.skipTrims && props.hasTrims ? "on" : ""}`}
           disabled={!props.hasTrims}
-          title="Oynatırken kırpılan aralıkların üzerinden atla"
+          title={t("transport.skipTitle")}
           onClick={props.onToggleSkipTrims}
         >
-          Kırpılanları atla
+          {t("transport.skip")}
         </button>
         <Volume controller={controller} />
         <span className="muted small">{fps} fps</span>
@@ -85,8 +86,8 @@ function Volume({ controller }: { controller: PlayerController }) {
     <div className="volume">
       <button
         className="icon-btn sm"
-        title={audio.muted ? "Sesi aç (Shift M)" : "Sessiz (Shift M)"}
-        aria-label={audio.muted ? "Sesi aç" : "Sessiz"}
+        title={`${audio.muted ? t("transport.unmute") : t("transport.mute")} (Shift M)`}
+        aria-label={audio.muted ? t("transport.unmute") : t("transport.mute")}
         onClick={() => controller.toggleMute()}
       >
         <Icon name={icon} />
@@ -97,8 +98,8 @@ function Volume({ controller }: { controller: PlayerController }) {
         max={100}
         step={1}
         value={Math.round(level * 100)}
-        aria-label="Ses"
-        title={`Ses %${Math.round(level * 100)}`}
+        aria-label={t("transport.volume")}
+        title={t("transport.volumeLevel", { n: String(Math.round(level * 100)) })}
         onChange={(e) => controller.setVolume(Number(e.target.value) / 100)}
       />
     </div>

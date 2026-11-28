@@ -11,6 +11,13 @@ export const OVERRIDES_DIR = path.join(DATA_DIR, "overrides");
 export const REGISTRY_FILE = path.join(DATA_DIR, "registry.json");
 export const SNAPSHOTS_DIR = path.join(DATA_DIR, "snapshots");
 
+// Projects created or copied in by the studio; each subfolder is one project.
+export const PROJECTS_DIR = process.env.STUDIO_PROJECTS_DIR ?? path.join(STUDIO_HOME, "projects");
+export const TEMPLATES_DIR = path.join(STUDIO_HOME, "templates");
+
+// Engine CLI versions the studio was tested with; projects pin their own in package.json.
+export const HYPERFRAMES_VERSION = "0.8.153";
+
 export const PORT = Number(process.env.STUDIO_PORT ?? 8420);
 export const HOST = process.env.STUDIO_HOST ?? "127.0.0.1";
 

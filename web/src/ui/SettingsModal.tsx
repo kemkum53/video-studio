@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
 import type { ProviderInput, ProviderKind, ProviderTest, ProviderView, SettingsView } from "../../../shared/contract";
 import { api } from "../api";
+import { fmtNumber, LANGS, setLang, t, useLang, type Lang } from "../i18n";
 import { providerErrorText } from "../providerErrors";
 import { Modal } from "./Modal";
 
-const KIND_LABEL: Record<ProviderKind, string> = {
-  anthropic: "Anthropic API",
-  compatible: "Uyumlu uç nokta",
-  claude_login: "Bu bilgisayardaki Claude girişi",
-};
+function kindLabel(kind: ProviderKind): string {
+  return t(`settings.kind.${kind}`);
+}
+
+// Kinds that can be chosen for a new or edited provider. Existing "claude_login"
+// providers still show in the list.
+const SELECTABLE_KINDS: ProviderKind[] = ["anthropic", "compatible"];
 
 const DEFAULT_MODEL = "claude-opus-5-5";
-
 
 interface Draft {
   id: string | null; // null = new provider
@@ -49,6 +51,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const [test, setTest] = useState<(ProviderTest & { id: string }) | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
   const [askDelete, setAskDelete] = useState(false);
+  const lang = useLang();
 
   useEffect(() => {
     api
@@ -123,13 +126,26 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => (d ? { ...d, [k]: v } : d));
 
   return (
-    <Modal title="Ayarlar" dirty={dirty} onClose={onClose}>
+    <Modal title={t("common.settings")} dirty={dirty} onClose={onClose}>
       <div className="settings">
         <div className="settings-head">
-          <h3>Model sağlayıcıları</h3>
+          <h3>{t("settings.language")}</h3>
+        </div>
+        <label className="field">
+          <select value={lang} aria-label={t("settings.language")} onChange={(e) => setLang(e.target.value as Lang)}>
+            {LANGS.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <div className="settings-head">
+          <h3>{t("settings.providers")}</h3>
           {draft === null && (
             <button className="btn sm" onClick={() => setDraft(draftOf(null))}>
-              Ekle
+              {t("settings.add")}
             </button>
           )}
         </div>
@@ -147,12 +163,12 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                   />
                   <span className="provider-name">{p.name}</span>
                   <span className="muted small">
-                    {KIND_LABEL[p.kind]} · {p.model}
+                    {kindLabel(p.kind)} · {p.model}
                   </span>
                 </label>
                 <div className="row-gap">
                   <button className="btn ghost sm" disabled={testing !== null} onClick={() => void runTest(p.id)}>
-                    {testing === p.id ? "Deneniyor" : "Dene"}
+                    {testing === p.id ? t("settings.testing") : t("settings.test")}
                   </button>
                   <button
                     className="btn ghost sm"
@@ -162,14 +178,17 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                       setAskDelete(false);
                     }}
                   >
-                    Düzenle
+                    {t("settings.edit")}
                   </button>
                 </div>
                 {test?.id === p.id && (
                   <div className={`provider-test small ${test.ok ? "ok" : "error-text"}`}>
                     {test.ok
-                      ? `Bağlandı · ${(test.ms / 1000).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} sn · ${test.model ?? p.model}`
-                      : `Bağlanamadı: ${providerErrorText(test.error)}`}
+                      ? t("settings.connected", {
+                          time: t("unit.seconds", { v: fmtNumber(test.ms / 1000, 1) }),
+                          model: test.model ?? p.model,
+                        })
+                      : t("settings.notConnected", { reason: providerErrorText(test.error) })}
                   </div>
                 )}
               </div>
@@ -180,53 +199,58 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         {draft && (
           <div className="provider-form">
             <label className="field">
-              <span>Ad</span>
+              <span>{t("settings.name")}</span>
               <input value={draft.name} onChange={(e) => set("name", e.target.value)} autoFocus />
             </label>
             <label className="field">
-              <span>Tür</span>
+              <span>{t("settings.kind")}</span>
               <select value={draft.kind} onChange={(e) => set("kind", e.target.value as ProviderKind)}>
-                {(Object.keys(KIND_LABEL) as ProviderKind[]).map((k) => (
+                {SELECTABLE_KINDS.map((k) => (
                   <option key={k} value={k}>
-                    {KIND_LABEL[k]}
+                    {kindLabel(k)}
                   </option>
                 ))}
+                {!SELECTABLE_KINDS.includes(draft.kind) && (
+                  <option value={draft.kind} disabled>
+                    {kindLabel(draft.kind)}
+                  </option>
+                )}
               </select>
             </label>
             {draft.kind === "compatible" && (
               <label className="field">
-                <span>Adres</span>
+                <span>{t("settings.address")}</span>
                 <input
                   value={draft.baseUrl}
                   onChange={(e) => set("baseUrl", e.target.value)}
-                  placeholder="http://192.168.0.4:8317"
+                  placeholder="https://"
                   spellCheck={false}
                 />
               </label>
             )}
             {draft.kind !== "claude_login" && (
               <label className="field">
-                <span>{draft.kind === "anthropic" ? "API anahtarı" : "Token"}</span>
+                <span>{draft.kind === "anthropic" ? t("settings.apiKey") : t("settings.token")}</span>
                 <input
                   type="password"
                   value={draft.secret}
                   onChange={(e) => set("secret", e.target.value)}
-                  placeholder={editing?.secretSet && editing.kind === draft.kind ? `Kayıtlı (…${editing.secretHint})` : ""}
+                  placeholder={editing?.secretSet && editing.kind === draft.kind ? t("settings.secretSaved", { hint: editing.secretHint }) : ""}
                   autoComplete="off"
                   spellCheck={false}
                 />
               </label>
             )}
             <label className="field">
-              <span>Model</span>
+              <span>{t("settings.model")}</span>
               <input value={draft.model} onChange={(e) => set("model", e.target.value)} spellCheck={false} />
             </label>
             <label className="field">
-              <span>Claude ayar klasörü</span>
+              <span>{t("settings.configDir")}</span>
               <input
                 value={draft.configDir}
                 onChange={(e) => set("configDir", e.target.value)}
-                placeholder="Varsayılan"
+                placeholder={t("settings.default")}
                 spellCheck={false}
               />
             </label>
@@ -235,20 +259,20 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
             {askDelete ? (
               <div className="provider-actions">
-                <span className="small">{draft.name} silinsin mi?</span>
+                <span className="small">{t("settings.deleteAsk", { name: draft.name })}</span>
                 <div className="spacer" />
                 <button className="btn sm" onClick={() => setAskDelete(false)}>
-                  Vazgeç
+                  {t("common.cancel")}
                 </button>
                 <button className="btn danger sm" disabled={busy} onClick={() => void remove()}>
-                  Sil
+                  {t("common.delete")}
                 </button>
               </div>
             ) : (
               <div className="provider-actions">
                 {draft.id && (
                   <button className="btn ghost sm" onClick={() => setAskDelete(true)}>
-                    Sil
+                    {t("common.delete")}
                   </button>
                 )}
                 <div className="spacer" />
@@ -260,11 +284,11 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                       setError(null);
                     }}
                   >
-                    Vazgeç
+                    {t("common.cancel")}
                   </button>
                 )}
                 <button className="btn primary sm" disabled={busy || !dirty} onClick={() => void save()}>
-                  Kaydet
+                  {t("common.save")}
                 </button>
               </div>
             )}

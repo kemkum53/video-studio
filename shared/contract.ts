@@ -14,7 +14,7 @@ export interface ProjectSummary {
   name: string;
   engine: string; // adapter id, e.g. "hyperframes"
   engineLabel: string;
-  source: "imported" | "native";
+  source: "linked" | "native"; // native = inside the studio projects folder
   path: string;
   format: VideoFormat | null;
   duration: number | null; // seconds, from the latest render
@@ -22,6 +22,9 @@ export interface ProjectSummary {
   latestRenderId: string | null;
   updatedAt: string | null; // ISO time of the latest render
 }
+
+export type NewEngine = "remotion" | "hyperframes";
+export type NewFormat = "portrait" | "landscape" | "square";
 
 export interface Render {
   id: string; // stable within the project, e.g. "v11" or "v19-tr"
@@ -175,7 +178,7 @@ export interface SnapshotInfo {
 // (proxy, gateway) with a base URL and token. claude_login: the Claude Code
 // login already on this machine.
 
-export type ProviderKind = "anthropic" | "compatible" | "claude_login";
+export type ProviderKind = "anthropic" | "compatible" | "claude_login"; // claude_login: legacy, read-only
 
 export interface ProviderView {
   id: string;
@@ -208,3 +211,34 @@ export interface ProviderTest {
   model?: string;
   error?: string;
 }
+
+// ---------- render jobs ----------
+// Renders run by the studio, one at a time, in a queue shared by all projects.
+
+export type RenderQuality = "draft" | "final";
+export type JobStatus = "queued" | "running" | "done" | "failed" | "canceled";
+
+export interface CompositionInfo {
+  id: string;
+  still: boolean;
+}
+
+export interface RenderJob {
+  id: string;
+  projectId: string;
+  projectName: string;
+  quality: RenderQuality;
+  composition: string | null;
+  requestedBy: "user" | "agent";
+  status: JobStatus;
+  phase: "install" | "render" | "timeline" | null;
+  progress: number; // 0..1 of the render step
+  renderId: string | null; // set once the plan is made
+  error: string | null;
+  log: string[]; // last lines of output
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export type JobEvent = { type: "jobs"; jobs: RenderJob[] } | { type: "job"; job: RenderJob };

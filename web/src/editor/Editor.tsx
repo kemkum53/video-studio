@@ -5,7 +5,8 @@ import { navigate } from "../App";
 import { date, timecode } from "../format";
 import { ContextMenu, type MenuItem, type MenuState } from "../ui/ContextMenu";
 import { PlayerController } from "./controller";
-import { buildBrief, EDIT_LABEL, editTag, makeEdit } from "./edits";
+import { buildBrief, editLabel, editTag, makeEdit } from "./edits";
+import { t } from "../i18n";
 import { AssetsPanel, EditsPanel, Inspector } from "./Panels";
 import { ChatPanel } from "./Chat";
 import { SettingsModal } from "../ui/SettingsModal";
@@ -216,10 +217,10 @@ export function Editor({ projectId }: { projectId: string }) {
     if (inOut.in === null || inOut.out === null) {
       showHint(
         inOut.in === null && inOut.out === null
-          ? "Kırpmak için önce Giriş (I) ve Çıkış (O) koy"
+          ? t("editor.hintSetInOut")
           : inOut.in === null
-            ? "Giriş (I) noktası eksik"
-            : "Çıkış (O) noktası eksik",
+            ? t("editor.hintNoIn")
+            : t("editor.hintNoOut"),
       );
       return;
     }
@@ -283,9 +284,11 @@ export function Editor({ projectId }: { projectId: string }) {
   }, [detail, render, fps, scenes, edits]);
 
   const copyTimecode = useCallback(
-    (t: number) => {
-      const f = Math.floor(t * fps + 1e-3);
-      void navigator.clipboard.writeText(`${timecode(f, fps)} (kare ${f})`).catch(() => undefined);
+    (time: number) => {
+      const f = Math.floor(time * fps + 1e-3);
+      void navigator.clipboard
+        .writeText(t("editor.timecodeFrame", { tc: timecode(f, fps), f: String(f) }))
+        .catch(() => undefined);
     },
     [fps],
   );
@@ -307,19 +310,19 @@ export function Editor({ projectId }: { projectId: string }) {
   // ---------- context menus ----------
 
   const timeItems = useCallback(
-    (t: number): MenuItem[] => [
-      { label: "Buraya git", onSelect: () => controller.seekTime(t) },
+    (at: number): MenuItem[] => [
+      { label: t("menu.goHere"), onSelect: () => controller.seekTime(at) },
       { separator: true },
-      { label: "Giriş noktası", shortcut: "I", onSelect: () => setIn(t) },
-      { label: "Çıkış noktası", shortcut: "O", onSelect: () => setOut(t) },
-      { label: "Giriş ve çıkışı temizle", disabled: inOut.in === null && inOut.out === null, onSelect: clearInOut },
+      { label: t("menu.setIn"), shortcut: "I", onSelect: () => setIn(at) },
+      { label: t("menu.setOut"), shortcut: "O", onSelect: () => setOut(at) },
+      { label: t("menu.clearInOut"), disabled: inOut.in === null && inOut.out === null, onSelect: clearInOut },
       { separator: true },
-      { label: "İşaret ekle", shortcut: "M", onSelect: () => addPoint("marker", t) },
-      { label: "Kesme işareti", shortcut: "C", onSelect: () => addPoint("cut", t) },
-      { label: "Aralığı kırp", shortcut: "X", onSelect: addTrim },
-      { label: hasRange ? "Aralığa not ekle" : "Not ekle", shortcut: "N", onSelect: () => addNote(t) },
+      { label: t("menu.addMarker"), shortcut: "M", onSelect: () => addPoint("marker", at) },
+      { label: t("menu.addCut"), shortcut: "C", onSelect: () => addPoint("cut", at) },
+      { label: t("menu.trimRange"), shortcut: "X", onSelect: addTrim },
+      { label: hasRange ? t("menu.addRangeNote") : t("menu.addNote"), shortcut: "N", onSelect: () => addNote(at) },
       { separator: true },
-      { label: "Zaman kodunu kopyala", onSelect: () => copyTimecode(t) },
+      { label: t("menu.copyTimecode"), onSelect: () => copyTimecode(at) },
     ],
     [controller, setIn, setOut, inOut, clearInOut, addPoint, hasRange, addTrim, addNote, copyTimecode],
   );
@@ -332,27 +335,27 @@ export function Editor({ projectId }: { projectId: string }) {
         setMenu({
           x,
           y,
-          title: `${editTag(e)} ${EDIT_LABEL[e.kind]}`,
+          title: `${editTag(e)} ${editLabel(e.kind)}`,
           items: [
             {
-              label: "Düzenlemeye git",
+              label: t("menu.goToEdit"),
               onSelect: () => {
                 controller.seekTime(e.start);
                 setSelection({ kind: "edit", id: e.id });
               },
             },
             {
-              label: "Notu düzenle",
+              label: t("menu.editNote"),
               onSelect: () => {
                 setSelection({ kind: "edit", id: e.id });
                 setFocusEditId(e.id);
               },
             },
             ...(e.end !== undefined
-              ? [{ label: "Giriş ve çıkış yap", onSelect: () => setInOut({ in: e.start, out: e.end! }) } as MenuItem]
+              ? [{ label: t("menu.editToInOut"), onSelect: () => setInOut({ in: e.start, out: e.end! }) } as MenuItem]
               : []),
             { separator: true },
-            { label: "Sil", shortcut: "Del", danger: true, onSelect: () => deleteEdit(e.id) },
+            { label: t("common.delete"), shortcut: "Del", danger: true, onSelect: () => deleteEdit(e.id) },
           ],
         });
         return;
@@ -367,15 +370,15 @@ export function Editor({ projectId }: { projectId: string }) {
           title: sceneName(s, index),
           items: [
             {
-              label: "Sahneyi seç",
+              label: t("menu.selectScene"),
               onSelect: () => {
                 setSelection({ kind: "scene", id: s.id });
                 controller.seekTime(s.start);
               },
             },
-            { label: "Sahneyi giriş ve çıkış yap", onSelect: () => setRange(s.start, s.end) },
+            { label: t("menu.sceneToInOut"), onSelect: () => setRange(s.start, s.end) },
             {
-              label: "Sahneyi döngüle",
+              label: t("menu.loopScene"),
               onSelect: () => {
                 setSelection({ kind: "scene", id: s.id });
                 controller.seekTime(s.start);
@@ -383,7 +386,7 @@ export function Editor({ projectId }: { projectId: string }) {
                 controller.play();
               },
             },
-            { label: "Sahneye not ekle", onSelect: () => addEdit("note", frameStart(s.start), frameStart(s.end)) },
+            { label: t("menu.sceneNote"), onSelect: () => addEdit("note", frameStart(s.start), frameStart(s.end)) },
             { separator: true },
             ...timeItems(target.t),
           ],
@@ -391,16 +394,16 @@ export function Editor({ projectId }: { projectId: string }) {
         return;
       }
       if (target.type === "clip") {
-        const clip = timeline?.tracks.flatMap((t) => t.clips).find((c) => c.id === target.clipId);
+        const clip = timeline?.tracks.flatMap((tr) => tr.clips).find((c) => c.id === target.clipId);
         if (!clip) return;
         setMenu({
           x,
           y,
           title: clip.label,
           items: [
-            { label: "Klibi seç", onSelect: () => setSelection({ kind: "clip", id: clip.id }) },
-            { label: "Klibi giriş ve çıkış yap", onSelect: () => setRange(clip.start, clip.end) },
-            { label: "Klibe not ekle", onSelect: () => addEdit("note", frameStart(clip.start), frameStart(clip.end)) },
+            { label: t("menu.selectClip"), onSelect: () => setSelection({ kind: "clip", id: clip.id }) },
+            { label: t("menu.clipToInOut"), onSelect: () => setRange(clip.start, clip.end) },
+            { label: t("menu.clipNote"), onSelect: () => addEdit("note", frameStart(clip.start), frameStart(clip.end)) },
             { separator: true },
             ...timeItems(target.t),
           ],
@@ -414,15 +417,15 @@ export function Editor({ projectId }: { projectId: string }) {
 
   const openPlayerMenu = useCallback(
     (x: number, y: number) => {
-      const t = now();
+      const at = now();
       setMenu({
         x,
         y,
         title: timecode(controller.frame, fps),
         items: [
-          { label: controller.paused ? "Oynat" : "Durdur", shortcut: "Boşluk", onSelect: () => controller.toggle() },
+          { label: controller.paused ? t("menu.play") : t("menu.pause"), shortcut: t("common.space"), onSelect: () => controller.toggle() },
           { separator: true },
-          ...timeItems(t).slice(2),
+          ...timeItems(at).slice(2),
         ],
       });
     },
@@ -441,7 +444,7 @@ export function Editor({ projectId }: { projectId: string }) {
       if (ed) return [ed.start, ed.end ?? ed.start + 2];
     }
     if (selection?.kind === "clip") {
-      const c = timeline?.tracks.flatMap((t) => t.clips).find((x) => x.id === selection.id);
+      const c = timeline?.tracks.flatMap((tr) => tr.clips).find((x) => x.id === selection.id);
       if (c) return [c.start, c.end];
     }
     return null;
@@ -560,7 +563,7 @@ export function Editor({ projectId }: { projectId: string }) {
       <div className="page">
         <header className="topbar">
           <button className="btn ghost" onClick={() => navigate("#/")}>
-            ← Projeler
+            ← {t("editor.projects")}
           </button>
         </header>
         <div className="error-box pad">{error}</div>
@@ -568,7 +571,7 @@ export function Editor({ projectId }: { projectId: string }) {
     );
   }
 
-  if (!detail) return <div className="page center muted">Yükleniyor</div>;
+  if (!detail) return <div className="page center muted">{t("common.loading")}</div>;
 
   return (
     <div
@@ -584,15 +587,15 @@ export function Editor({ projectId }: { projectId: string }) {
     >
       <header className="topbar">
         <button className="btn ghost" onClick={() => navigate("#/")}>
-          ← Projeler
+          ← {t("editor.projects")}
         </button>
         <div className="title">{detail.project.name}</div>
         <span className="badge engine static">{detail.project.engineLabel}</span>
-        {saveError && <span className="error-text small">Kaydedilemedi: {saveError}</span>}
+        {saveError && <span className="error-text small">{t("editor.saveFailed", { error: saveError })}</span>}
         <div className="spacer" />
         {detail.renders.length > 0 && (
           <label className="version-select">
-            <span className="muted small">Sürüm</span>
+            <span className="muted small">{t("editor.version")}</span>
             <select value={renderId ?? ""} onChange={(e) => setRenderId(e.target.value)}>
               {detail.renders.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -603,7 +606,7 @@ export function Editor({ projectId }: { projectId: string }) {
           </label>
         )}
         <button className="btn ghost" onClick={() => setSettingsOpen(true)}>
-          Ayarlar
+          {t("common.settings")}
         </button>
       </header>
 
@@ -611,10 +614,10 @@ export function Editor({ projectId }: { projectId: string }) {
         <div className="panel">
           <div className="panel-tabs">
             <button className={leftTab === "assets" ? "on" : ""} onClick={() => setLeftTab("assets")}>
-              Varlıklar
+              {t("editor.assets")}
             </button>
             <button className={leftTab === "edits" ? "on" : ""} onClick={() => setLeftTab("edits")}>
-              Düzenlemeler {edits.length > 0 && <span className="count">{edits.length}</span>}
+              {t("editor.edits")} {edits.length > 0 && <span className="count">{edits.length}</span>}
             </button>
           </div>
           {leftTab === "assets" ? (
@@ -637,8 +640,8 @@ export function Editor({ projectId }: { projectId: string }) {
         {selection && (
           <div className="insp-box">
             <div className="insp-box-head">
-              <span>Özellikler</span>
-              <button className="icon-btn sm" aria-label="Kapat" title="Kapat (Esc)" onClick={() => setSelection(null)}>
+              <span>{t("editor.properties")}</span>
+              <button className="icon-btn sm" aria-label={t("common.close")} title={t("editor.closeEsc")} onClick={() => setSelection(null)}>
                 ×
               </button>
             </div>
@@ -723,13 +726,13 @@ export function Editor({ projectId }: { projectId: string }) {
             }
           />
         ) : (
-          <div className="muted pad">Zaman çizelgesi hazırlanıyor</div>
+          <div className="muted pad">{t("editor.timelineLoading")}</div>
         )}
       </section>
 
       <Splitter
         axis="x"
-        label="Sol paneli boyutlandır"
+        label={t("editor.resizeLeft")}
         style={{ left: sizes.left - 3, top: 44, bottom: sizes.bottom }}
         onDragStart={() => (dragStart.current = sizes)}
         onDrag={(d) => setSizes({ left: dragStart.current.left + d })}
@@ -737,7 +740,7 @@ export function Editor({ projectId }: { projectId: string }) {
       />
       <Splitter
         axis="x"
-        label="Sağ paneli boyutlandır"
+        label={t("editor.resizeRight")}
         style={{ right: sizes.right - 3, top: 44, bottom: sizes.bottom }}
         onDragStart={() => (dragStart.current = sizes)}
         onDrag={(d) => setSizes({ right: dragStart.current.right - d })}
@@ -745,7 +748,7 @@ export function Editor({ projectId }: { projectId: string }) {
       />
       <Splitter
         axis="y"
-        label="Zaman çizelgesini boyutlandır"
+        label={t("editor.resizeTimeline")}
         style={{ bottom: sizes.bottom - 3, left: 0, right: 0 }}
         onDragStart={() => (dragStart.current = sizes)}
         onDrag={(d) => setSizes({ bottom: dragStart.current.bottom - d })}

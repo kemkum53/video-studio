@@ -24,7 +24,7 @@ import { getEntry, type RegistryEntry } from "./registry.js";
 
 export class NotFound extends Error {}
 
-function adapterFor(entry: RegistryEntry): EngineAdapter {
+export function adapterFor(entry: RegistryEntry): EngineAdapter {
   const engine = engineById(entry.engine);
   if (!engine) throw new Error(`engine adapter missing: ${entry.engine}`);
   return engine;
@@ -183,7 +183,7 @@ const TRACK_KINDS = new Set<TrackKind>(["video", "image", "voice", "music", "aud
 const CLIP_KINDS = new Set<ClipKind>(["audio", "video", "image", "text"]);
 
 async function readSidecar(renderPath: string): Promise<Sidecar | null> {
-  const file = renderPath.replace(/(-share)?.mp4$/i, ".timeline.json");
+  const file = renderPath.replace(/(-share)?\.mp4$/i, ".timeline.json");
   if (file === renderPath || !(await isFile(file))) return null;
   let raw: Sidecar;
   try {

@@ -23,7 +23,9 @@ interface Settings {
 }
 
 const FILE = path.join(DATA_DIR, "settings.json");
-const KINDS: ProviderKind[] = ["anthropic", "compatible", "claude_login"];
+// "claude_login" (the local Claude subscription login) is no longer offered: Anthropic does not allow
+// third-party tools to use claude.ai login. Old records can still be listed and deleted.
+const KINDS: ProviderKind[] = ["anthropic", "compatible"];
 export const DEFAULT_MODEL = "claude-opus-5-5";
 
 export class InvalidSettings extends Error {}
@@ -48,7 +50,7 @@ function seedFromEnv(): Settings {
   if (env.ANTHROPIC_BASE_URL && env.ANTHROPIC_AUTH_TOKEN) {
     s.providers.push({
       id: randomUUID(),
-      name: "proxy",
+      name: "Environment",
       kind: "compatible",
       baseUrl: env.ANTHROPIC_BASE_URL,
       secret: env.ANTHROPIC_AUTH_TOKEN,
@@ -114,8 +116,8 @@ function validate(input: ProviderInput, existing: Provider | undefined): Provide
     }
   }
   // An omitted or empty secret keeps the stored one.
-  const secret = input.kind === "claude_login" ? "" : input.secret?.trim() || existing?.secret || "";
-  if (input.kind !== "claude_login" && !secret) throw new InvalidSettings("a key or token is required");
+  const secret = input.secret?.trim() || existing?.secret || "";
+  if (!secret) throw new InvalidSettings("a key or token is required");
   return {
     id: existing?.id ?? randomUUID(),
     name,
@@ -132,7 +134,7 @@ export async function upsertProvider(id: string | null, input: ProviderInput): P
   const existing = id ? s.providers.find((p) => p.id === id) : undefined;
   if (id && !existing) throw new InvalidSettings("provider not found");
   const next = validate(input, existing);
-  if (next.kind !== "claude_login" && !next.secret) throw new InvalidSettings("a key or token is required");
+  if (!next.secret) throw new InvalidSettings("a key or token is required");
   const providers = existing ? s.providers.map((p) => (p.id === next.id ? next : p)) : [...s.providers, next];
   await save({ activeProvider: s.activeProvider ?? next.id, providers });
   return settingsView();
@@ -175,7 +177,7 @@ const AUTH_VARS = [
 export async function connection(providerId?: string): Promise<AgentConnection | null> {
   const s = await load();
   const p = s.providers.find((x) => x.id === (providerId ?? s.activeProvider));
-  if (!p) return null;
+  if (!p || !KINDS.includes(p.kind)) return null;
   const env: Record<string, string | undefined> = { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "video-studio/0.1" };
   for (const k of AUTH_VARS) delete env[k];
   if (p.kind === "anthropic") env.ANTHROPIC_API_KEY = p.secret;

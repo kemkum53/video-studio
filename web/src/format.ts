@@ -1,3 +1,5 @@
+import { fmtNumber, locale, t } from "./i18n";
+
 export function timecode(frame: number, fps: number): string {
   const f = Math.max(0, Math.round(frame));
   const fpsInt = Math.round(fps);
@@ -12,7 +14,7 @@ export function timecode(frame: number, fps: number): string {
 
 export function seconds(s: number | null | undefined, digits = 1): string {
   if (s === null || s === undefined || !Number.isFinite(s)) return "–";
-  return `${s.toLocaleString("tr-TR", { minimumFractionDigits: digits, maximumFractionDigits: digits })} sn`;
+  return t("unit.seconds", { v: fmtNumber(s, digits, digits) });
 }
 
 export function clock(s: number | null | undefined): string {
@@ -23,14 +25,14 @@ export function clock(s: number | null | undefined): string {
 }
 
 export function bytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / 1024 / 1024).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} MB`;
+  if (n < 1024) return t("unit.b", { v: String(n) });
+  if (n < 1024 * 1024) return t("unit.kb", { v: (n / 1024).toFixed(0) });
+  return t("unit.mb", { v: fmtNumber(n / 1024 / 1024, 1) });
 }
 
 export function date(iso: string | null | undefined): string {
   if (!iso) return "–";
-  return new Date(iso).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 export function ratio(w: number, h: number): string {

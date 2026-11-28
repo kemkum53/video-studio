@@ -3,6 +3,7 @@ import type { ChatEvent, ChatItem, ChatState } from "../../../shared/contract";
 import { api, ApiError } from "../api";
 import { providerErrorText } from "../providerErrors";
 import { Markdown } from "../ui/Markdown";
+import { fmtNumber, t, type MessageKey } from "../i18n";
 
 interface Props {
   projectId: string;
@@ -16,20 +17,25 @@ interface Props {
 
 type Confirm = { kind: "reset" } | { kind: "restore"; snapshot: string };
 
-const TOOL_LABEL: Record<string, string> = {
-  Read: "Okudu",
-  Write: "Yazdı",
-  Edit: "Düzenledi",
-  MultiEdit: "Düzenledi",
-  Bash: "Komut",
-  Glob: "Dosya aradı",
-  Grep: "İçerik aradı",
-  WebFetch: "Sayfa açtı",
-  WebSearch: "Web'de aradı",
-  TodoWrite: "Plan",
-  Task: "Alt görev",
-  Agent: "Alt görev",
+const TOOL_KEY: Record<string, MessageKey> = {
+  Read: "tool.Read",
+  Write: "tool.Write",
+  Edit: "tool.Edit",
+  MultiEdit: "tool.Edit",
+  Bash: "tool.Bash",
+  Glob: "tool.Glob",
+  Grep: "tool.Grep",
+  WebFetch: "tool.WebFetch",
+  WebSearch: "tool.WebSearch",
+  TodoWrite: "tool.TodoWrite",
+  Task: "tool.Task",
+  Agent: "tool.Task",
 };
+
+function toolLabel(name: string): string {
+  const key = TOOL_KEY[name];
+  return key ? t(key) : name;
+}
 
 function applyEvent(state: ChatState | null, e: ChatEvent): ChatState | null {
   if (e.type === "state") return e.state;
@@ -51,8 +57,8 @@ function applyEvent(state: ChatState | null, e: ChatEvent): ChatState | null {
 
 function secondsText(ms: number): string {
   const s = ms / 1000;
-  if (s < 60) return `${s.toLocaleString("tr-TR", { maximumFractionDigits: 1 })} sn`;
-  return `${Math.floor(s / 60)} dk ${Math.round(s % 60)} sn`;
+  if (s < 60) return t("unit.seconds", { v: fmtNumber(s, 1) });
+  return t("unit.minSec", { m: String(Math.floor(s / 60)), s: String(Math.round(s % 60)) });
 }
 
 export function ChatPanel(props: Props) {
@@ -109,7 +115,7 @@ export function ChatPanel(props: Props) {
       setText("");
       stick.current = true;
     } catch (e) {
-      setError(e instanceof ApiError && e.code === "agent_busy" ? "Claude hâlâ çalışıyor." : (e as Error).message);
+      setError(e instanceof ApiError && e.code === "agent_busy" ? t("chat.busy") : (e as Error).message);
     }
   };
 
@@ -129,7 +135,7 @@ export function ChatPanel(props: Props) {
         setNotice(null);
       } else {
         const r = await api.restoreSnapshot(projectId, confirm.snapshot);
-        setNotice(`${r.restored} dosya bu mesajdan önceki haline döndü.`);
+        setNotice(t("chat.restored", { n: r.restored }));
         onRestored();
       }
     } catch (e) {
@@ -148,13 +154,13 @@ export function ChatPanel(props: Props) {
           </button>
         ) : (
           <button className="pill off link" onClick={onOpenSettings}>
-            Sağlayıcı yok
+            {t("chat.noProvider")}
           </button>
         )}
         <div className="spacer" />
         {running && (
           <button className="btn sm" onClick={() => void api.stopChat(projectId)}>
-            Durdur
+            {t("chat.stop")}
           </button>
         )}
         <button
@@ -162,7 +168,7 @@ export function ChatPanel(props: Props) {
           disabled={running || !state?.items.length}
           onClick={() => setConfirm({ kind: "reset" })}
         >
-          Yeni sohbet
+          {t("chat.newChat")}
         </button>
       </div>
 
@@ -190,15 +196,15 @@ export function ChatPanel(props: Props) {
         <div className="chat-confirm">
           <span>
             {confirm.kind === "reset"
-              ? "Claude bu sohbeti unutur. Proje dosyaları değişmez."
-              : "Proje dosyaları bu mesaj gönderilmeden önceki haline döner. Şimdiki hali de ayrıca saklanır."}
+              ? t("chat.confirmReset")
+              : t("chat.confirmRestore")}
           </span>
           <div className="row-gap">
             <button className="btn sm" onClick={() => setConfirm(null)}>
-              Vazgeç
+              {t("common.cancel")}
             </button>
             <button className="btn danger sm" onClick={() => void doConfirm()}>
-              {confirm.kind === "reset" ? "Yeni sohbet" : "Geri al"}
+              {confirm.kind === "reset" ? t("chat.newChat") : t("chat.restore")}
             </button>
           </div>
         </div>
@@ -213,19 +219,19 @@ export function ChatPanel(props: Props) {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
-          placeholder={provider ? "Claude'a yaz" : "Önce ayarlardan sağlayıcı ekle"}
+          placeholder={provider ? t("chat.placeholder") : t("chat.placeholderNoProvider")}
           rows={2}
           disabled={!provider}
         />
         <div className="chat-actions">
           {pendingEdits > 0 && (
             <button className={`chip${attach ? " on" : ""}`} onClick={() => setAttach((v) => !v)}>
-              {pendingEdits} düzenlemeyi ekle
+              {t("chat.attachEdits", { n: pendingEdits })}
             </button>
           )}
           <div className="spacer" />
           <button className="btn primary sm" disabled={!canSend} onClick={() => void sendNow()}>
-            Gönder
+            {t("chat.send")}
           </button>
         </div>
         </div>
@@ -281,10 +287,10 @@ function groupTurns(items: ChatItem[]): Turn[] {
 }
 
 function statusText(r: ResultItem | null): string {
-  if (!r) return "Çalışıyor";
-  if (r.ok) return "Bitti";
-  if (r.message === "stopped") return "Durduruldu";
-  return `Tamamlanamadı (${providerErrorText(r.message)})`;
+  if (!r) return t("chat.running");
+  if (r.ok) return t("chat.done");
+  if (r.message === "stopped") return t("chat.stopped");
+  return t("chat.failed", { reason: providerErrorText(r.message) });
 }
 
 function TurnView({
@@ -312,18 +318,18 @@ function TurnView({
       {user && (
         <div className="msg user">
           {user.text && <div className="msg-text">{user.text}</div>}
-          {user.brief && !user.text && <div className="msg-text">Düzenleme listesi</div>}
+          {user.brief && !user.text && <div className="msg-text">{t("chat.editList")}</div>}
           {briefOpen && user.brief && <pre className="msg-brief">{user.brief}</pre>}
           {(user.brief || user.snapshot) && (
             <div className="msg-foot">
               {user.brief && (
                 <button className="link-btn" onClick={() => setBriefOpen((v) => !v)}>
-                  {briefOpen ? "Listeyi gizle" : "Düzenleme listesi"}
+                  {briefOpen ? t("chat.hideList") : t("chat.editList")}
                 </button>
               )}
               {user.snapshot && (
                 <button className="link-btn" disabled={running} onClick={() => onRestore(user.snapshot!)}>
-                  Önceki hale dön
+                  {t("chat.restorePrevious")}
                 </button>
               )}
             </div>
@@ -337,7 +343,7 @@ function TurnView({
             {steps.length > 0 && <span className={`caret${open ? " open" : ""}`}>›</span>}
             <span>{statusText(result)}</span>
             {result && <span className="muted">· {secondsText(result.durationMs)}</span>}
-            {tools > 0 && <span className="muted">· {tools} adım</span>}
+            {tools > 0 && <span className="muted">· {t("chat.steps", { n: tools })}</span>}
           </button>
         </div>
       )}
@@ -347,7 +353,7 @@ function TurnView({
           {steps.map((s) =>
             s.kind === "tool" ? (
               <div key={s.id} className={`step tool${s.error ? " error" : ""}`}>
-                <span className="tool-name">{TOOL_LABEL[s.name] ?? s.name}</span>
+                <span className="tool-name">{toolLabel(s.name)}</span>
                 {s.detail && <code>{s.detail}</code>}
               </div>
             ) : s.text.trim() ? (
@@ -375,7 +381,7 @@ function TurnView({
         <div className="turn-renders">
           {result.newRenders.map((id) => (
             <button key={id} className="render-chip" onClick={() => onOpenRender(id)}>
-              <span className="muted small">Yeni sürüm</span> {id}
+              <span className="muted small">{t("chat.newVersion")}</span> {id}
             </button>
           ))}
         </div>

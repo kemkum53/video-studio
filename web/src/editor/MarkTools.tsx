@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 interface Props {
   hasIn: boolean;
   hasRange: boolean;
@@ -44,16 +46,16 @@ function Tool({
 export function MarkTools(p: Props) {
   return (
     <div className="mark-tools">
-      <Tool label="Giriş" keyHint="I" onClick={p.onIn} />
-      <Tool label="Çıkış" keyHint="O" onClick={p.onOut} />
-      <Tool label="Temizle" onClick={p.onClear} disabled={!p.hasIn} />
+      <Tool label={t("tools.in")} keyHint="I" onClick={p.onIn} />
+      <Tool label={t("tools.out")} keyHint="O" onClick={p.onOut} />
+      <Tool label={t("tools.clear")} onClick={p.onClear} disabled={!p.hasIn} />
       <span className="tool-sep" />
-      <Tool label="İşaret" keyHint="M" onClick={p.onMarker} kind="marker" />
-      <Tool label="Kesme" keyHint="C" onClick={p.onCut} kind="cut" />
-      <Tool label="Kırp" keyHint="X" onClick={p.onTrim} kind="trim" />
-      <Tool label="Not" keyHint="N" onClick={p.onNote} kind="note" />
+      <Tool label={t("tools.marker")} keyHint="M" onClick={p.onMarker} kind="marker" />
+      <Tool label={t("tools.cut")} keyHint="C" onClick={p.onCut} kind="cut" />
+      <Tool label={t("tools.trim")} keyHint="X" onClick={p.onTrim} kind="trim" />
+      <Tool label={t("tools.note")} keyHint="N" onClick={p.onNote} kind="note" />
       <span className="tool-sep" />
-      <Tool label="Sil" keyHint="Del" onClick={p.onDelete} disabled={!p.canDelete} />
+      <Tool label={t("common.delete")} keyHint="Del" onClick={p.onDelete} disabled={!p.canDelete} />
       {p.hint && <span className="tool-hint">{p.hint}</span>}
     </div>
   );

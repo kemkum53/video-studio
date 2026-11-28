@@ -103,6 +103,7 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color
 .card-media img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.2s; }
 .card-media .engine { top: 8px; left: 8px; }
 .card-media .dur { bottom: 8px; right: 8px; }
+.card-media .linked { top: 8px; right: 8px; }
 .card-noimg { display: grid; place-items: center; height: 100%; color: var(--fg-3); }
 .card-body { padding: 10px 12px; }
 .card-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -128,6 +129,18 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color
 }
 .field input:focus { outline: none; border-color: var(--accent); }
 .form-actions { display: flex; justify-content: flex-end; }
+
+.segmented {
+  display: inline-flex; align-self: flex-start; padding: 2px; gap: 2px;
+  background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--radius);
+}
+.segmented button {
+  height: 28px; padding: 0 12px; border: 0; border-radius: calc(var(--radius) - 2px);
+  background: transparent; color: var(--fg-2); font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.segmented button:hover:not(:disabled):not(.on) { background: var(--bg-3); color: var(--fg); }
+.segmented button.on { background: var(--accent-2); color: #fff; }
+.segmented button:disabled { cursor: default; opacity: 0.6; }
 
 /* ---------- editor layout ---------- */
 

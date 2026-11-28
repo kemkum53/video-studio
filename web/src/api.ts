@@ -9,7 +9,10 @@ import type {
   SettingsView,
   SnapshotInfo,
   Timeline,
+  NewEngine,
+  NewFormat,
 } from "../../shared/contract";
+import { getLang } from "./i18n";
 
 export class ApiError extends Error {
   constructor(
@@ -49,11 +52,17 @@ export const api = {
   project: (id: string) => request<ProjectDetail>(`/api/projects/${id}`),
   timeline: (id: string, renderId?: string) =>
     request<Timeline>(`/api/projects/${id}/timeline${renderId ? `?render=${encodeURIComponent(renderId)}` : ""}`),
-  importProject: (path: string) =>
+  importProject: (path: string, mode: "copy" | "link") =>
     request<{ created: boolean; project: ProjectSummary }>("/api/projects/import", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ path }),
+      body: JSON.stringify({ path, mode }),
+    }),
+  createProject: (input: { name: string; engine: NewEngine; format: NewFormat }) =>
+    request<{ created: boolean; project: ProjectSummary }>("/api/projects", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
     }),
   edits: (id: string) => request<EditList>(`/api/projects/${id}/edits`),
   saveEdits: (id: string, items: EditItem[]) =>
@@ -64,7 +73,7 @@ export const api = {
     }),
   chat: (id: string) => request<ChatState>(`/api/projects/${id}/chat`),
   sendChat: (id: string, text: string, brief?: string) =>
-    request<{ ok: true }>(`/api/projects/${id}/chat`, json("POST", { text, brief })),
+    request<{ ok: true }>(`/api/projects/${id}/chat`, json("POST", { text, brief, lang: getLang() })),
   stopChat: (id: string) => request<{ stopped: boolean }>(`/api/projects/${id}/chat/stop`, json("POST")),
   resetChat: (id: string) => request<ChatState>(`/api/projects/${id}/chat/reset`, json("POST")),
   snapshots: (id: string) => request<SnapshotInfo[]>(`/api/projects/${id}/snapshots`),
