@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import type { Asset, AssetKind, EditItem, ProjectDetail, Render, Scene, Timeline } from "../../../shared/contract";
 import { bytes, date, ratio, seconds, timecode } from "../format";
-import { EDIT_LABEL, sceneAt } from "./edits";
+import { EDIT_LABEL, editTag, sceneAt } from "./edits";
 import { sceneName, TRACK_LABEL } from "./Timeline";
 import type { PlayerController } from "./controller";
 import type { Selection } from "./types";
@@ -107,7 +107,9 @@ export function EditsPanel({
                 <span className={`edit-dot edit-${e.kind}`} />
                 <span className="edit-main">
                   <span className="edit-top">
-                    <b>{EDIT_LABEL[e.kind]}</b>
+                    <b>
+                      <span className="edit-ref">{editTag(e)}</span> {EDIT_LABEL[e.kind]}
+                    </b>
                     <span className="mono">
                       {f(e.start)}
                       {e.end !== undefined && ` → ${f(e.end - 1 / fps)}`}
@@ -183,7 +185,7 @@ export function Inspector({
       return (
         <div className="inspector">
           <div className="insp-title">
-            <span className={`edit-dot edit-${e.kind}`} /> {EDIT_LABEL[e.kind]}
+            <span className={`edit-dot edit-${e.kind}`} /> <span className="edit-ref">{editTag(e)}</span> {EDIT_LABEL[e.kind]}
           </div>
           {f1 === null ? (
             <Row k="Kare" v={`${timecode(f0, fps)} · ${f0}`} />

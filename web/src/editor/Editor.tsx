@@ -5,7 +5,7 @@ import { navigate } from "../App";
 import { date, timecode } from "../format";
 import { ContextMenu, type MenuItem, type MenuState } from "../ui/ContextMenu";
 import { PlayerController } from "./controller";
-import { buildBrief, EDIT_LABEL, makeEdit } from "./edits";
+import { buildBrief, EDIT_LABEL, editTag, makeEdit } from "./edits";
 import { AssetsPanel, EditsPanel, Inspector } from "./Panels";
 import { ChatPanel } from "./Chat";
 import { SettingsModal } from "../ui/SettingsModal";
@@ -35,6 +35,9 @@ export function Editor({ projectId }: { projectId: string }) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [focusEditId, setFocusEditId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [toolHint, setToolHint] = useState<string | null>(null);
+  const hintTimer = useRef<number | null>(null);
+  const [skipTrims, setSkipTrims] = useState(true);
   const timelineHost = useRef<HTMLDivElement>(null);
   const [sizes, setSizes, resetSize] = usePanelSizes();
   const timelineApi = useRef<TimelineHandle>(null);
@@ -68,13 +71,15 @@ export function Editor({ projectId }: { projectId: string }) {
   const editsLoaded = useRef(false);
   const saveTimer = useRef<number | null>(null);
   const latestEdits = useRef<EditItem[]>([]);
+  const nextRef = useRef(1);
 
   useEffect(() => {
     api
       .edits(projectId)
       .then((list) => {
-        latestEdits.current = list;
-        setEdits(list);
+        latestEdits.current = list.items;
+        nextRef.current = list.nextRef;
+        setEdits(list.items);
         editsLoaded.current = true;
       })
       .catch((e: Error) => setSaveError(e.message));
@@ -87,7 +92,10 @@ export function Editor({ projectId }: { projectId: string }) {
     }
     api
       .saveEdits(projectId, latestEdits.current)
-      .then(() => setSaveError(null))
+      .then((list) => {
+        nextRef.current = Math.max(nextRef.current, list.nextRef);
+        setSaveError(null);
+      })
       .catch((e: Error) => setSaveError(e.message));
   }, [projectId]);
 
@@ -132,6 +140,21 @@ export function Editor({ projectId }: { projectId: string }) {
     setPxPerSec(clampZoom(w / Math.max(1, timeline.duration)));
   }, [timeline, pxPerSec]);
 
+  // Preview of the trims: while playing, jump over every trimmed range.
+  const trims = useMemo(
+    () => edits.filter((e) => e.kind === "trim" && e.end !== undefined).map((e) => [e.start, e.end!] as const),
+    [edits],
+  );
+  useEffect(() => {
+    if (!skipTrims || !trims.length) return;
+    return controller.store.subscribe(() => {
+      if (controller.paused) return;
+      const t = controller.frameToTime(controller.frame);
+      const hit = trims.find(([a, b]) => t >= a - 1e-3 && t < b - 1e-3);
+      if (hit) controller.seekFrame(Math.min(controller.timeToFrame(hit[1]), controller.totalFrames - 1));
+    });
+  }, [skipTrims, trims, controller]);
+
   // Scene loop: wrap back to the scene start when playback passes its end.
   useEffect(() => {
     if (!loop || !selectedScene) return;
@@ -171,7 +194,7 @@ export function Editor({ projectId }: { projectId: string }) {
 
   const addEdit = useCallback(
     (kind: EditKind, start: number, end?: number) => {
-      const e = makeEdit(kind, start, end, renderId);
+      const e = makeEdit(kind, nextRef.current++, start, end, renderId);
       updateEdits((list) => [...list, e]);
       setSelection({ kind: "edit", id: e.id });
       setFocusEditId(e.id);
@@ -182,11 +205,27 @@ export function Editor({ projectId }: { projectId: string }) {
 
   const addPoint = useCallback((kind: "marker" | "cut", t: number) => addEdit(kind, frameStart(t)), [addEdit, frameStart]);
 
+  const showHint = useCallback((text: string) => {
+    setToolHint(text);
+    if (hintTimer.current !== null) window.clearTimeout(hintTimer.current);
+    hintTimer.current = window.setTimeout(() => setToolHint(null), 3000);
+  }, []);
+
+  // A trim is the range between the in (I) and out (O) points.
   const addTrim = useCallback(() => {
-    if (inOut.in === null || inOut.out === null) return;
+    if (inOut.in === null || inOut.out === null) {
+      showHint(
+        inOut.in === null && inOut.out === null
+          ? "Kırpmak için önce Giriş (I) ve Çıkış (O) koy"
+          : inOut.in === null
+            ? "Giriş (I) noktası eksik"
+            : "Çıkış (O) noktası eksik",
+      );
+      return;
+    }
     addEdit("trim", inOut.in, inOut.out);
     clearInOut();
-  }, [inOut, addEdit, clearInOut]);
+  }, [inOut, addEdit, clearInOut, showHint]);
 
   const addNote = useCallback(
     (t: number) => {
@@ -277,7 +316,7 @@ export function Editor({ projectId }: { projectId: string }) {
       { separator: true },
       { label: "İşaret ekle", shortcut: "M", onSelect: () => addPoint("marker", t) },
       { label: "Kesme işareti", shortcut: "C", onSelect: () => addPoint("cut", t) },
-      { label: "Aralığı kırp", shortcut: "X", disabled: !hasRange, onSelect: addTrim },
+      { label: "Aralığı kırp", shortcut: "X", onSelect: addTrim },
       { label: hasRange ? "Aralığa not ekle" : "Not ekle", shortcut: "N", onSelect: () => addNote(t) },
       { separator: true },
       { label: "Zaman kodunu kopyala", onSelect: () => copyTimecode(t) },
@@ -293,7 +332,7 @@ export function Editor({ projectId }: { projectId: string }) {
         setMenu({
           x,
           y,
-          title: EDIT_LABEL[e.kind],
+          title: `${editTag(e)} ${EDIT_LABEL[e.kind]}`,
           items: [
             {
               label: "Düzenlemeye git",
@@ -439,7 +478,9 @@ export function Editor({ projectId }: { projectId: string }) {
       }
 
       const step = Math.round(controller.fps);
-      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      // Turkish layouts: the key labelled I types "ı", Shift+i types "İ".
+      const raw = e.key === "ı" || e.key === "İ" ? "i" : e.key;
+      const key = raw.length === 1 ? raw.toLowerCase() : raw;
       switch (key) {
         case " ":
           e.preventDefault();
@@ -601,6 +642,9 @@ export function Editor({ projectId }: { projectId: string }) {
           loop={loop}
           canLoop={Boolean(selectedScene)}
           onToggleLoop={() => setLoop((v) => !v)}
+          skipTrims={skipTrims}
+          hasTrims={trims.length > 0}
+          onToggleSkipTrims={() => setSkipTrims((v) => !v)}
           onPrevScene={() => jumpScene(-1)}
           onNextScene={() => jumpScene(1)}
         />
@@ -666,6 +710,7 @@ export function Editor({ projectId }: { projectId: string }) {
                 onTrim={addTrim}
                 onNote={() => addNote(now())}
                 onDelete={() => selection?.kind === "edit" && deleteEdit(selection.id)}
+                hint={toolHint}
               />
             }
           />

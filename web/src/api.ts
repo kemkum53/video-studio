@@ -1,6 +1,7 @@
 import type {
   ChatState,
   EditItem,
+  EditList,
   ProjectDetail,
   ProjectSummary,
   ProviderInput,
@@ -54,9 +55,9 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ path }),
     }),
-  edits: (id: string) => request<EditItem[]>(`/api/projects/${id}/edits`),
+  edits: (id: string) => request<EditList>(`/api/projects/${id}/edits`),
   saveEdits: (id: string, items: EditItem[]) =>
-    request<EditItem[]>(`/api/projects/${id}/edits`, {
+    request<EditList>(`/api/projects/${id}/edits`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ items }),

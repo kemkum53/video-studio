@@ -212,7 +212,7 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color
 .timeline-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
 .timeline-grid { display: flex; min-height: 100%; }
 .track-headers { position: sticky; left: 0; z-index: 6; flex: none; border-right: 1px solid var(--line); background: var(--bg-1); }
-.header-corner { position: sticky; top: 0; z-index: 7; background: var(--bg-1); border-bottom: 1px solid var(--line); }
+.header-corner { position: sticky; top: 0; z-index: 7; background: var(--bg-1); border-bottom: 1px solid var(--line); display: flex; align-items: flex-start; padding: 4px 12px 0; font-size: 12px; color: var(--fg-2); }
 .track-header { display: flex; align-items: center; padding: 0 12px; font-size: 12px; color: var(--fg-2); border-bottom: 1px solid var(--line); }
 .timeline-scroll { flex: 1; min-width: 0; overflow: auto; position: relative; background: var(--bg); }
 .timeline-content { position: relative; flex: none; min-height: 100%; }
@@ -321,35 +321,30 @@ code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color
 .edit-top { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
 .edit-note { color: var(--fg-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.edit-pin {
-  position: absolute; top: 3px; bottom: 3px; width: 12px; margin-left: -6px; padding: 0; border: none; cursor: pointer;
-  background: transparent; color: #fff; font-size: 10px; line-height: 1;
+/* Marks sit in the ruler's upper lane (16 px); ticks and their labels use the rest. */
+.edit-pin, .edit-range {
+  position: absolute; top: 2px; height: 15px; z-index: 2; border: none; cursor: pointer; padding: 0 4px;
+  display: inline-flex; align-items: center; gap: 4px; font: 600 10px/1 Consolas, "Cascadia Mono", monospace;
+  color: #111; border-radius: 3px; white-space: nowrap;
 }
-.edit-pin::before { content: ""; position: absolute; left: 5px; top: 0; bottom: 0; width: 2px; background: var(--marker); }
-.edit-pin::after {
-  content: ""; position: absolute; left: 1px; top: 0; width: 10px; height: 9px; background: var(--marker);
-  clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
-}
-.edit-pin.edit-cut::before, .edit-pin.edit-cut::after { background: var(--cut); }
-.edit-pin.edit-note::before, .edit-pin.edit-note::after { background: var(--note); }
-.edit-pin.edit-cut { color: var(--cut); font-size: 12px; padding-top: 10px; }
-.edit-pin.selected::after { box-shadow: 0 0 0 2px #fff; outline: 2px solid #fff; }
-.edit-range {
-  position: absolute; top: 4px; bottom: 4px; padding: 0 6px; border-radius: 4px; overflow: hidden; cursor: pointer;
-  text-align: left; font-size: 10px; color: #111; border: none;
-}
-.edit-range span { white-space: nowrap; }
+.edit-pin { transform: translateX(-1px); border-radius: 0 3px 3px 0; background: var(--marker); }
+.edit-pin::before { content: ""; position: absolute; left: 0; top: 15px; width: 2px; height: 22px; background: inherit; }
+.edit-pin.edit-cut { background: var(--cut); color: #fff; }
+.edit-pin.edit-note { background: var(--note); }
+.edit-pin.edit-marker { color: #fff; }
+.edit-range { overflow: hidden; min-width: 3px; }
+.edit-range span { font: 400 10px/1 "Segoe UI", sans-serif; overflow: hidden; text-overflow: ellipsis; }
 .edit-range.edit-trim { background: var(--trim); }
 .edit-range.edit-note { background: var(--note); }
-.edit-range.selected { outline: 2px solid #fff; outline-offset: -1px; }
+.edit-pin.selected, .edit-range.selected { outline: 2px solid #fff; outline-offset: 0; z-index: 3; }
 
 .overlay { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
 .ov-trim {
-  position: absolute; top: 26px; bottom: 0;
+  position: absolute; bottom: 0;
   background: repeating-linear-gradient(135deg, rgba(255, 138, 61, 0.22) 0 6px, rgba(255, 138, 61, 0.08) 6px 12px);
   border-left: 1px solid var(--trim); border-right: 1px solid var(--trim);
 }
-.ov-cut { position: absolute; top: 26px; bottom: 0; width: 0; border-left: 1px dashed var(--cut); }
+.ov-cut { position: absolute; bottom: 0; width: 0; border-left: 1px dashed var(--cut); }
 .ov-inout { position: absolute; top: 0; bottom: 0; background: rgba(91, 140, 255, 0.12); }
 .ov-in, .ov-out { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--accent); }
 .ov-in::after, .ov-out::after {
@@ -445,3 +440,12 @@ body.resizing-x video, body.resizing-y video { pointer-events: none; }
 .provider-form { display: flex; flex-direction: column; gap: 10px; }
 .field select { height: 32px; background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 0 8px; }
 .provider-actions { display: flex; align-items: center; gap: 8px; }
+
+.edit-ref { font-family: Consolas, "Cascadia Mono", monospace; font-weight: 600; color: var(--fg); }
+.tool-hint { margin-left: 8px; font-size: 12px; color: var(--trim); white-space: nowrap; }
+
+/* Toolbar alignment: one line box for labels, key hints and icons. */
+.tool, .icon-btn.sm { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+.tool > span { line-height: 1; }
+.tool kbd { display: inline-flex; align-items: center; height: 14px; line-height: 1; box-sizing: border-box; }
+.icon { display: block; flex: none; }

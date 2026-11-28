@@ -10,6 +10,7 @@ interface Props {
   onTrim: () => void;
   onNote: () => void;
   onDelete: () => void;
+  hint: string | null;
 }
 
 function Tool({
@@ -49,10 +50,11 @@ export function MarkTools(p: Props) {
       <span className="tool-sep" />
       <Tool label="İşaret" keyHint="M" onClick={p.onMarker} kind="marker" />
       <Tool label="Kesme" keyHint="C" onClick={p.onCut} kind="cut" />
-      <Tool label="Kırp" keyHint="X" onClick={p.onTrim} disabled={!p.hasRange} kind="trim" />
+      <Tool label="Kırp" keyHint="X" onClick={p.onTrim} kind="trim" />
       <Tool label="Not" keyHint="N" onClick={p.onNote} kind="note" />
       <span className="tool-sep" />
       <Tool label="Sil" keyHint="Del" onClick={p.onDelete} disabled={!p.canDelete} />
+      {p.hint && <span className="tool-hint">{p.hint}</span>}
     </div>
   );
 }

@@ -7,11 +7,15 @@ interface Props {
   loop: boolean;
   canLoop: boolean;
   onToggleLoop: () => void;
+  skipTrims: boolean;
+  hasTrims: boolean;
+  onToggleSkipTrims: () => void;
   onPrevScene: () => void;
   onNextScene: () => void;
 }
 
-export function Transport({ controller, loop, canLoop, onToggleLoop, onPrevScene, onNextScene }: Props) {
+export function Transport(props: Props) {
+  const { controller, loop, canLoop, onToggleLoop, onPrevScene, onNextScene } = props;
   const frame = useFrame(controller.store);
   const playing = usePlaying(controller.store);
   const fps = controller.fps;
@@ -55,6 +59,14 @@ export function Transport({ controller, loop, canLoop, onToggleLoop, onPrevScene
           onClick={onToggleLoop}
         >
           Sahne döngüsü
+        </button>
+        <button
+          className={`chip ${props.skipTrims && props.hasTrims ? "on" : ""}`}
+          disabled={!props.hasTrims}
+          title="Oynatırken kırpılan aralıkların üzerinden atla"
+          onClick={props.onToggleSkipTrims}
+        >
+          Kırpılanları atla
         </button>
         <span className="muted small">{fps} fps</span>
       </div>

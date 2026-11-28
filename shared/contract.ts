@@ -113,6 +113,7 @@ export type EditKind = "marker" | "cut" | "trim" | "note";
 
 export interface EditItem {
   id: string;
+  ref: number; // short number shown as #ref; never reused within a project
   kind: EditKind;
   start: number; // seconds
   end?: number; // seconds, exclusive; set for "trim" and range notes
@@ -120,6 +121,11 @@ export interface EditItem {
   renderId: string | null; // render the mark was placed on
   createdAt: string;
   updatedAt: string;
+}
+
+export interface EditList {
+  items: EditItem[];
+  nextRef: number; // number the next new mark gets
 }
 
 // ---------- agent chat ----------

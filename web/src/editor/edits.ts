@@ -13,9 +13,20 @@ export function newEditId(): string {
   return `e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function makeEdit(kind: EditKind, start: number, end: number | undefined, renderId: string | null): EditItem {
+export function makeEdit(
+  kind: EditKind,
+  ref: number,
+  start: number,
+  end: number | undefined,
+  renderId: string | null,
+): EditItem {
   const now = new Date().toISOString();
-  return { id: newEditId(), kind, start, end, note: "", renderId, createdAt: now, updatedAt: now };
+  return { id: newEditId(), ref, kind, start, end, note: "", renderId, createdAt: now, updatedAt: now };
+}
+
+// How a mark is named everywhere: on the timeline, in lists and in the brief.
+export function editTag(e: EditItem): string {
+  return `#${e.ref}`;
 }
 
 export function sceneAt(scenes: Scene[], t: number): { scene: Scene; index: number } | null {
@@ -46,9 +57,10 @@ export function buildBrief(opts: {
     );
   }
   lines.push("Zamanlar zaman kodu (SS:DD:SN:KR) ve kare numarasıyla, kare 0'dan başlar. Aralıklarda bitiş karesi dahil.");
+  lines.push("Her düzenlemenin bir numarası var (#3 gibi); mesajlarda bu numarayla anılır.");
   lines.push("");
   lines.push(`Düzenlemeler (${edits.length}):`);
-  edits.forEach((e, i) => {
+  edits.forEach((e) => {
     const f0 = frames(e.start, fps);
     let where: string;
     if (e.end !== undefined) {
@@ -62,7 +74,7 @@ export function buildBrief(opts: {
     const action =
       e.kind === "cut" ? "KES" : e.kind === "trim" ? "KIRP (aralığı çıkar)" : e.kind === "marker" ? "İŞARET" : "NOT";
     const other = e.renderId && render && e.renderId !== render.id ? ` · ${e.renderId} üzerinde işaretlendi` : "";
-    lines.push(`${i + 1}. ${action} ${where}${scenePart}${other}`);
+    lines.push(`${editTag(e)} ${action} ${where}${scenePart}${other}`);
     if (e.note.trim()) lines.push(`   ${e.note.trim().replace(/\n/g, "\n   ")}`);
   });
   return lines.join("\n");

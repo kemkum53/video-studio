@@ -17,12 +17,13 @@ import { api, frameUrl } from "../api";
 import { timecode } from "../format";
 import { useFrame, usePlaying } from "../playhead";
 import type { PlayerController } from "./controller";
-import { EDIT_LABEL } from "./edits";
+import { EDIT_LABEL, editTag } from "./edits";
+import { Icon } from "../ui/Icon";
 import type { ContextTarget, InOut, Selection } from "./types";
 
 const HEADER_W = 132;
-const RULER_H = 26;
-const EDITS_H = 28;
+// The ruler carries the marks in its upper lane and the time ticks below.
+const RULER_H = 40;
 const SCENE_H = 64;
 const STRIP_H = 54;
 const AUDIO_H = 46;
@@ -223,23 +224,6 @@ export function Timeline({
 
   const rows: Array<{ key: string; label: string; height: number; render: () => ReactNode }> = [];
   rows.push({
-    key: "edits",
-    label: "Düzenlemeler",
-    height: EDITS_H,
-    render: () => (
-      <EditTrack
-        edits={edits}
-        pxPerSec={pxPerSec}
-        selectedId={selection?.kind === "edit" ? selection.id : null}
-        onSelect={(ed) => {
-          onSelect({ kind: "edit", id: ed.id });
-          controller.pause();
-          controller.seekTime(ed.start);
-        }}
-      />
-    ),
-  });
-  rows.push({
     key: "scenes",
     label: data.sceneSource === "detected" ? "Sahneler · otomatik" : "Sahneler",
     height: Math.round(SCENE_H * trackScale),
@@ -300,12 +284,12 @@ export function Timeline({
         <div className="spacer" />
         <InOutReadout inOut={inOut} fps={data.format.fps} />
         <span className="tool-sep" />
-        <button className="icon-btn sm" title="Kanalları alçalt" disabled={trackScale <= TRACK_SCALES[0]}
-          onClick={() => onTrackScale(stepScale(trackScale, -1))}>▁</button>
+        <button className="icon-btn sm" title="Kanalları alçalt" aria-label="Kanalları alçalt" disabled={trackScale <= TRACK_SCALES[0]}
+          onClick={() => onTrackScale(stepScale(trackScale, -1))}><Icon name="rows-lower" /></button>
         <button className="icon-btn sm" title="Kanalları yükselt" disabled={trackScale >= TRACK_SCALES[TRACK_SCALES.length - 1]}
-          onClick={() => onTrackScale(stepScale(trackScale, 1))}>▆</button>
+          onClick={() => onTrackScale(stepScale(trackScale, 1))} aria-label="Kanalları yükselt"><Icon name="rows-higher" /></button>
         <span className="tool-sep" />
-        <button className="icon-btn sm" title="Uzaklaştır (-)" onClick={() => zoomBy(1 / ZOOM_STEP)}>−</button>
+        <button className="icon-btn sm" title="Uzaklaştır (-)" aria-label="Uzaklaştır" onClick={() => zoomBy(1 / ZOOM_STEP)}><Icon name="zoom-out" /></button>
         <input
           type="range"
           min={Math.log(MIN_ZOOM)}
@@ -314,7 +298,7 @@ export function Timeline({
           value={Math.log(pxPerSec)}
           onChange={(e) => onZoom(Math.exp(Number(e.target.value)))}
         />
-        <button className="icon-btn sm" title="Yakınlaştır (+)" onClick={() => zoomBy(ZOOM_STEP)}>+</button>
+        <button className="icon-btn sm" title="Yakınlaştır (+)" aria-label="Yakınlaştır" onClick={() => zoomBy(ZOOM_STEP)}><Icon name="zoom-in" /></button>
         <button className="tool" title="Sığdır (Z)" onClick={fitAll}>
           <span>Sığdır</span>
           <kbd>Z</kbd>
@@ -325,7 +309,9 @@ export function Timeline({
         <div className="timeline-scroll" ref={scrollRef}>
           <div className="timeline-grid" style={{ width: HEADER_W + width }}>
           <div className="track-headers" style={{ width: HEADER_W }} onContextMenu={(e) => e.preventDefault()}>
-            <div className="header-corner" style={{ height: RULER_H }} />
+            <div className="header-corner" style={{ height: RULER_H }}>
+              İşaretler
+            </div>
             {rows.map((r) => (
               <div key={r.key} className="track-header" style={{ height: r.height }}>
                 {r.label}
@@ -335,6 +321,16 @@ export function Timeline({
           <div className="timeline-content" style={{ width }} onContextMenu={onContextMenu}>
             <div className="ruler" style={{ height: RULER_H }} onPointerDown={scrubFrom}>
               <Ruler duration={data.duration} pxPerSec={pxPerSec} fps={data.format.fps} />
+              <RulerMarks
+                edits={edits}
+                pxPerSec={pxPerSec}
+                selectedId={selection?.kind === "edit" ? selection.id : null}
+                onSelect={(ed) => {
+                  onSelect({ kind: "edit", id: ed.id });
+                  controller.pause();
+                  controller.seekTime(ed.start);
+                }}
+              />
             </div>
             {rows.map((r) => (
               <div key={r.key} className="track-row" style={{ height: r.height }}>
@@ -373,9 +369,13 @@ function Overlay({ edits, inOut, pxPerSec }: { edits: EditItem[]; inOut: InOut; 
     <div className="overlay">
       {edits.map((e) =>
         e.kind === "trim" && e.end !== undefined ? (
-          <div key={e.id} className="ov-trim" style={{ left: e.start * pxPerSec, width: (e.end - e.start) * pxPerSec }} />
+          <div
+            key={e.id}
+            className="ov-trim"
+            style={{ top: RULER_H, left: e.start * pxPerSec, width: (e.end - e.start) * pxPerSec }}
+          />
         ) : e.kind === "cut" ? (
-          <div key={e.id} className="ov-cut" style={{ left: e.start * pxPerSec }} />
+          <div key={e.id} className="ov-cut" style={{ top: RULER_H, left: e.start * pxPerSec }} />
         ) : null,
       )}
       {inOut.in !== null && inOut.out !== null && (
@@ -387,7 +387,9 @@ function Overlay({ edits, inOut, pxPerSec }: { edits: EditItem[]; inOut: InOut; 
   );
 }
 
-function EditTrack({
+// Marks in the ruler's upper lane. Pointer down is kept from the ruler so a click
+// selects the mark instead of scrubbing.
+function RulerMarks({
   edits,
   pxPerSec,
   selectedId,
@@ -401,8 +403,10 @@ function EditTrack({
   return (
     <>
       {edits.map((e) => {
-        const title = e.note ? `${EDIT_LABEL[e.kind]}: ${e.note}` : EDIT_LABEL[e.kind];
+        const name = `${editTag(e)} ${EDIT_LABEL[e.kind]}`;
+        const title = e.note ? `${name}: ${e.note}` : name;
         const cls = `${selectedId === e.id ? "selected" : ""} edit-${e.kind}`;
+        const stop = (ev: ReactPointerEvent) => ev.stopPropagation();
         return e.end !== undefined ? (
           <button
             key={e.id}
@@ -410,8 +414,10 @@ function EditTrack({
             className={`edit-range ${cls}`}
             style={{ left: e.start * pxPerSec, width: Math.max(3, (e.end - e.start) * pxPerSec) }}
             title={title}
+            onPointerDown={stop}
             onClick={() => onSelect(e)}
           >
+            <b>{editTag(e)}</b>
             <span>{e.note || EDIT_LABEL[e.kind]}</span>
           </button>
         ) : (
@@ -421,9 +427,10 @@ function EditTrack({
             className={`edit-pin ${cls}`}
             style={{ left: e.start * pxPerSec }}
             title={title}
+            onPointerDown={stop}
             onClick={() => onSelect(e)}
           >
-            {e.kind === "cut" ? "✂" : ""}
+            {editTag(e)}
           </button>
         );
       })}
