@@ -11,6 +11,10 @@ import type {
   Timeline,
   NewEngine,
   NewFormat,
+  CompositionInfo,
+  PermissionDecision,
+  RenderJob,
+  RenderQuality,
 } from "../../shared/contract";
 import { getLang } from "./i18n";
 
@@ -74,6 +78,12 @@ export const api = {
   chat: (id: string) => request<ChatState>(`/api/projects/${id}/chat`),
   sendChat: (id: string, text: string, brief?: string) =>
     request<{ ok: true }>(`/api/projects/${id}/chat`, json("POST", { text, brief, lang: getLang() })),
+  answerPermission: (id: string, requestId: string, decision: PermissionDecision) =>
+    request<{ ok: boolean }>(`/api/projects/${id}/chat/permission`, json("POST", { id: requestId, decision })),
+  compositions: (id: string) => request<CompositionInfo[]>(`/api/projects/${id}/compositions`),
+  render: (id: string, quality: RenderQuality, composition?: string) =>
+    request<RenderJob>(`/api/projects/${id}/renders`, json("POST", { quality, composition })),
+  cancelJob: (jobId: string) => request<{ ok: boolean }>(`/api/jobs/${jobId}/cancel`, json("POST")),
   stopChat: (id: string) => request<{ stopped: boolean }>(`/api/projects/${id}/chat/stop`, json("POST")),
   resetChat: (id: string) => request<ChatState>(`/api/projects/${id}/chat/reset`, json("POST")),
   snapshots: (id: string) => request<SnapshotInfo[]>(`/api/projects/${id}/snapshots`),

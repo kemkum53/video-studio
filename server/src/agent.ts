@@ -6,7 +6,14 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createSdkMcpServer, query, tool, type CanUseTool, type Query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import type { ChatEvent, ChatItem, ChatState, ProviderTest } from "../../shared/contract.js";
+import type {
+  ChatEvent,
+  ChatItem,
+  ChatState,
+  PermissionDecision,
+  PermissionStatus,
+  ProviderTest,
+} from "../../shared/contract.js";
 import { AGENT_MAX_TURNS, DATA_DIR } from "./config.js";
 import { isInside, toPosix } from "./fsutil.js";
 import { detail, requireEntry } from "./projects.js";
@@ -14,6 +21,7 @@ import type { RegistryEntry } from "./registry.js";
 import { connection } from "./settings.js";
 import { takeSnapshot } from "./snapshots.js";
 import { cancelJob, enqueue, listJobs, waitForJob } from "./render.js";
+import { addRule, allowedRules, checkCommand, coveredByRules } from "./permissions.js";
 
 interface StoredChat {
   sessionId: string | null;
@@ -28,6 +36,7 @@ interface Session {
   stopRequested: boolean;
   listeners: Set<(e: ChatEvent) => void>;
   saveTimer: NodeJS.Timeout | null;
+  pending: Map<string, (d: PermissionDecision) => void>; // permission item id -> answer
 }
 
 const sessions = new Map<string, Session>();
@@ -60,7 +69,9 @@ async function load(projectId: string): Promise<Session> {
   } catch {
     // no chat yet
   }
-  s = sessions.get(projectId) ?? { projectId, chat, running: null, busy: false, stopRequested: false, listeners: new Set(), saveTimer: null };
+  // A request still pending from before a restart can no longer be answered.
+  for (const item of chat.items) if (item.kind === "permission" && item.status === "pending") item.status = "denied";
+  s = sessions.get(projectId) ?? { projectId, chat, running: null, busy: false, stopRequested: false, listeners: new Set(), saveTimer: null, pending: new Map() };
   sessions.set(projectId, s);
   return s;
 }
@@ -167,16 +178,72 @@ function systemAppend(entry: RegistryEntry, engineLabel: string, lang: ReplyLang
   ].join("\n");
 }
 
-// Edits are limited to the project folder. Bash is allowed because rendering needs it.
-function permissions(root: string): CanUseTool {
-  return async (toolName, input) => {
+// ---------- permissions ----------
+
+// Waits for the user to answer a permission item; a stop or an aborted tool call denies it.
+function askUser(s: Session, tool: string, detail: string, rule: string, signal: AbortSignal): Promise<PermissionDecision> {
+  const id = randomUUID();
+  push(s, { id, kind: "permission", at: new Date().toISOString(), tool, detail, rule, status: "pending" });
+  return new Promise((resolve) => {
+    const done = (d: PermissionDecision) => {
+      s.pending.delete(id);
+      signal.removeEventListener("abort", onAbort);
+      setPermission(s, id, d === "deny" ? "denied" : d === "always" ? "always" : "allowed");
+      resolve(d);
+    };
+    const onAbort = () => done("deny");
+    signal.addEventListener("abort", onAbort, { once: true });
+    s.pending.set(id, done);
+  });
+}
+
+function setPermission(s: Session, id: string, status: PermissionStatus): void {
+  const item = s.chat.items.find((i) => i.id === id);
+  if (item?.kind !== "permission") return;
+  item.status = status;
+  emit(s, { type: "permission", id, status });
+  saveSoon(s);
+}
+
+export async function answerPermission(projectId: string, id: string, decision: PermissionDecision): Promise<boolean> {
+  const s = await load(projectId);
+  const resolve = s.pending.get(id);
+  if (!resolve) return false;
+  if (decision === "always") {
+    const item = s.chat.items.find((i) => i.id === id);
+    if (item?.kind !== "permission" || !item.rule) decision = "once";
+  }
+  resolve(decision);
+  return true;
+}
+
+function denyPending(s: Session): void {
+  for (const resolve of [...s.pending.values()]) resolve("deny");
+}
+
+// File edits stay inside the project folder. Bash runs freely only for read-only commands and
+// engine checks; anything else asks the user (see permissions.ts). Studio tools are always allowed.
+function permissions(s: Session, root: string): CanUseTool {
+  const allow = (input: Record<string, unknown>) => ({ behavior: "allow" as const, updatedInput: input });
+  return async (toolName, input, { signal }) => {
     const target = (input.file_path ?? input.notebook_path) as string | undefined;
     if (["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(toolName)) {
-      if (target && isInside(root, path.resolve(root, target))) return { behavior: "allow", updatedInput: input };
+      if (target && isInside(root, path.resolve(root, target))) return allow(input);
       return { behavior: "deny", message: "Only files inside the project folder can be changed." };
     }
-    if (toolName.startsWith(`mcp__${STUDIO_SERVER}__`)) return { behavior: "allow", updatedInput: input };
-    return { behavior: "allow", updatedInput: input };
+    if (toolName.startsWith(`mcp__${STUDIO_SERVER}__`)) return allow(input);
+    if (toolName === "Bash") {
+      const command = String(input.command ?? "");
+      const verdict = checkCommand(command, root);
+      if (verdict.safe || coveredByRules(command, root, await allowedRules(s.projectId))) return allow(input);
+      const decision = await askUser(s, "Bash", command, verdict.rule, signal);
+      if (decision === "deny") {
+        return { behavior: "deny", message: "The user did not allow this command. Find another way or ask them." };
+      }
+      if (decision === "always" && verdict.rule) await addRule(s.projectId, verdict.rule);
+      return allow(input);
+    }
+    return allow(input);
   };
 }
 
@@ -246,7 +313,7 @@ export async function send(projectId: string, text: string, brief?: string, lang
         settingSources: ["user", "project", "local"],
         systemPrompt: { type: "preset", preset: "claude_code", append: systemAppend(entry, before.project.engineLabel, lang) },
         permissionMode: "default",
-        canUseTool: permissions(entry.path),
+        canUseTool: permissions(s, entry.path),
         mcpServers: { [STUDIO_SERVER]: studioTools(projectId) },
         env: conn.env,
         stderr: (d) => process.stderr.write(`[agent ${projectId}] ${d}`),
@@ -380,6 +447,7 @@ export async function stop(projectId: string): Promise<boolean> {
   const s = await load(projectId);
   if (!s.running) return false;
   s.stopRequested = true;
+  denyPending(s);
   // A render the agent started for this turn goes with it.
   for (const job of listJobs(projectId)) {
     if (job.requestedBy === "agent" && !job.finishedAt) cancelJob(job.id);

@@ -506,3 +506,28 @@ body.resizing-x video, body.resizing-y video { pointer-events: none; }
 .tool > span { line-height: 1; }
 .tool kbd { display: inline-flex; align-items: center; height: 14px; line-height: 1; box-sizing: border-box; }
 .icon { display: block; flex: none; }
+
+/* ---------- permission requests and render progress in chat ---------- */
+
+.permission-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid #a16207; border-radius: 10px; background: rgba(234, 179, 8, 0.08); }
+.permission-title { font-size: 12.5px; font-weight: 600; color: #facc15; }
+.permission-cmd { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--bg-1); font: 12px/1.45 Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; }
+.permission-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.step-progress { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.step-progress .bar, .job-pill .bar { position: relative; display: inline-block; width: 90px; height: 4px; border-radius: 2px; background: var(--bg-3); overflow: hidden; }
+.step-progress .bar i, .job-pill .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); transition: width 0.25s; }
+
+/* ---------- render control (editor top bar) ---------- */
+
+.render-control { position: relative; display: flex; align-items: center; gap: 8px; }
+.render-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 50; width: 240px; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg-2); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); }
+.render-menu .field { padding: 4px 6px 8px; }
+.menu-row { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 10px; border: 0; border-radius: 6px; background: none; color: var(--fg); text-align: left; cursor: pointer; }
+.menu-row:hover { background: var(--bg-3); }
+.menu-row b { font-weight: 600; font-size: 13px; }
+.render-log { width: 460px; }
+.render-log pre { margin: 0; max-height: 280px; overflow: auto; font: 11px/1.45 Consolas, "Cascadia Mono", monospace; color: var(--fg-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.job-pill { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 4px 0 12px; border: 1px solid var(--line-2); border-radius: 15px; background: var(--bg-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.job-done, .job-failed { height: 28px; padding: 0 12px; border-radius: 14px; font-size: 12px; cursor: pointer; }
+.job-done { border: 1px solid #15803d; background: rgba(34, 197, 94, 0.12); color: #86efac; }
+.job-failed { border: 1px solid #b91c1c; background: rgba(229, 72, 77, 0.12); color: #ff9aa0; }

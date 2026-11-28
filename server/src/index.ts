@@ -10,6 +10,7 @@ import { CreateError, createProject } from "./create.js";
 import { cancelJob, compositions, enqueue, listJobs, RenderError, subscribeJobs } from "./render.js";
 import { InvalidEdits, readEdits, writeEdits } from "./edits.js";
 import {
+  answerPermission,
   AgentBusy,
   AgentNotConfigured,
   broadcastState,
@@ -214,6 +215,20 @@ app.post<{ Params: { id: string }; Body: { text?: string; brief?: string; lang?:
     if (!text && !brief) return reply.code(400).send({ error: "text_required", message: "text is required" });
     await send(req.params.id, text, brief, req.body?.lang === "tr" ? "tr" : "en");
     return reply.code(202).send({ ok: true });
+  },
+);
+
+app.post<{ Params: { id: string }; Body: { id?: string; decision?: string } }>(
+  "/api/projects/:id/chat/permission",
+  async (req, reply) => {
+    const d = req.body?.decision;
+    if (!req.body?.id || (d !== "once" && d !== "always" && d !== "deny")) {
+      return reply.code(400).send({ error: "bad_request", message: "id and decision (once, always, deny) are required" });
+    }
+    if (!(await answerPermission(req.params.id, req.body.id, d))) {
+      return reply.code(404).send({ error: "not_found", message: "no pending request with that id" });
+    }
+    return { ok: true };
   },
 );
 

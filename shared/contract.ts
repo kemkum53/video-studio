@@ -141,6 +141,16 @@ export type ChatItem =
   | { id: string; kind: "assistant"; at: string; text: string }
   | { id: string; kind: "tool"; at: string; name: string; detail: string; error?: boolean }
   | {
+      // The agent wants to run something outside the safe list and waits for the user.
+      id: string;
+      kind: "permission";
+      at: string;
+      tool: string;
+      detail: string; // the command
+      rule: string; // what "always allow" would allow, e.g. "npm install"
+      status: PermissionStatus;
+    }
+  | {
       id: string;
       kind: "result";
       at: string;
@@ -159,12 +169,16 @@ export interface ChatState {
 }
 
 // Server-sent events on /api/projects/:id/chat/stream.
+export type PermissionStatus = "pending" | "allowed" | "always" | "denied";
+export type PermissionDecision = "once" | "always" | "deny";
+
 export type ChatEvent =
   | { type: "state"; state: ChatState }
   | { type: "item"; item: ChatItem }
   | { type: "delta"; id: string; text: string } // appended to an assistant item
   | { type: "tool_error"; id: string }
-  | { type: "running"; running: boolean };
+  | { type: "running"; running: boolean }
+  | { type: "permission"; id: string; status: PermissionStatus };
 
 export interface SnapshotInfo {
   id: string;

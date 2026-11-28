@@ -14,6 +14,7 @@ import { Player } from "./Player";
 import { clampZoom, sceneName, Timeline, ZOOM_STEP, ZOOM_STEP_FINE, type TimelineHandle } from "./Timeline";
 import { Transport } from "./Transport";
 import { MarkTools } from "./MarkTools";
+import { RenderControl } from "./RenderControl";
 import { LIMITS, usePanelSizes, type PanelSizes } from "./layout";
 import { Splitter } from "../ui/Splitter";
 import type { ContextTarget, InOut, Selection } from "./types";
@@ -593,6 +594,7 @@ export function Editor({ projectId }: { projectId: string }) {
         <span className="badge engine static">{detail.project.engineLabel}</span>
         {saveError && <span className="error-text small">{t("editor.saveFailed", { error: saveError })}</span>}
         <div className="spacer" />
+        <RenderControl projectId={projectId} onOpenRender={(id) => reloadDetail(id)} />
         {detail.renders.length > 0 && (
           <label className="version-select">
             <span className="muted small">{t("editor.version")}</span>

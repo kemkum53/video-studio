@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { ChatEvent, ChatItem, ChatState } from "../../../shared/contract";
+import type { ChatEvent, ChatItem, ChatState, PermissionDecision, RenderJob } from "../../../shared/contract";
+import { useJobs } from "../jobs";
 import { api, ApiError } from "../api";
 import { providerErrorText } from "../providerErrors";
 import { Markdown } from "../ui/Markdown";
@@ -30,6 +31,7 @@ const TOOL_KEY: Record<string, MessageKey> = {
   TodoWrite: "tool.TodoWrite",
   Task: "tool.Task",
   Agent: "tool.Task",
+  mcp__studio__render: "tool.render",
 };
 
 function toolLabel(name: string): string {
@@ -52,6 +54,11 @@ function applyEvent(state: ChatState | null, e: ChatEvent): ChatState | null {
       };
     case "tool_error":
       return { ...state, items: state.items.map((i) => (i.id === e.id && i.kind === "tool" ? { ...i, error: true } : i)) };
+    case "permission":
+      return {
+        ...state,
+        items: state.items.map((i) => (i.id === e.id && i.kind === "permission" ? { ...i, status: e.status } : i)),
+      };
   }
 }
 
@@ -102,6 +109,7 @@ export function ChatPanel(props: Props) {
 
   const running = state?.running ?? false;
   const turns = useMemo(() => groupTurns(state?.items ?? []), [state]);
+  const agentJob = useJobs(projectId).findLast((j) => j.requestedBy === "agent" && !j.finishedAt) ?? null;
   const provider = state?.provider ?? null;
   const canSend = Boolean(provider) && !running && (text.trim().length > 0 || (attach && pendingEdits > 0));
 
@@ -186,6 +194,8 @@ export function ChatPanel(props: Props) {
             turn={t}
             live={running && i === turns.length - 1}
             running={running}
+            projectId={projectId}
+            renderJob={agentJob}
             onOpenRender={onOpenRender}
             onRestore={(snapshot) => setConfirm({ kind: "restore", snapshot })}
           />
@@ -244,7 +254,8 @@ type UserItem = Extract<ChatItem, { kind: "user" }>;
 type AssistantItem = Extract<ChatItem, { kind: "assistant" }>;
 type ResultItem = Extract<ChatItem, { kind: "result" }>;
 type ErrorItem = Extract<ChatItem, { kind: "error" }>;
-type StepItem = Extract<ChatItem, { kind: "assistant" | "tool" }>;
+type PermissionItem = Extract<ChatItem, { kind: "permission" }>;
+type StepItem = Extract<ChatItem, { kind: "assistant" | "tool" | "permission" }>;
 
 interface Turn {
   key: string;
@@ -253,6 +264,7 @@ interface Turn {
   answer: AssistantItem | null;
   errors: ErrorItem[];
   result: ResultItem | null;
+  pending: PermissionItem[]; // waiting for the user
 }
 
 // One turn per user message. Once the turn ends, the last assistant text is the answer and
@@ -262,7 +274,7 @@ function groupTurns(items: ChatItem[]): Turn[] {
   let cur: Turn | null = null;
   for (const item of items) {
     if (item.kind === "user" || !cur) {
-      cur = { key: item.id, user: null, steps: [], answer: null, errors: [], result: null };
+      cur = { key: item.id, user: null, steps: [], answer: null, errors: [], result: null, pending: [] };
       turns.push(cur);
       if (item.kind === "user") {
         cur.user = item;
@@ -271,7 +283,8 @@ function groupTurns(items: ChatItem[]): Turn[] {
     }
     if (item.kind === "result") cur.result = item;
     else if (item.kind === "error") cur.errors.push(item);
-    else if (item.kind === "assistant" || item.kind === "tool") cur.steps.push(item);
+    else if (item.kind === "permission" && item.status === "pending") cur.pending.push(item);
+    else if (item.kind === "assistant" || item.kind === "tool" || item.kind === "permission") cur.steps.push(item);
   }
   for (const t of turns) {
     // While a turn runs, only text written after the last tool call is the answer so far.
@@ -293,24 +306,63 @@ function statusText(r: ResultItem | null): string {
   return t("chat.failed", { reason: providerErrorText(r.message) });
 }
 
+const PERMISSION_KEY: Record<Exclude<PermissionItem["status"], "pending">, MessageKey> = {
+  allowed: "chat.allowed",
+  always: "chat.alwaysAllowed",
+  denied: "chat.denied",
+};
+
+function PermissionCard({ item, projectId }: { item: PermissionItem; projectId: string }) {
+  const [busy, setBusy] = useState(false);
+  const answer = (d: PermissionDecision) => {
+    setBusy(true);
+    api.answerPermission(projectId, item.id, d).catch(() => setBusy(false));
+  };
+  return (
+    <div className="permission-card">
+      <div className="permission-title">{t("chat.permissionAsk")}</div>
+      <pre className="permission-cmd">{item.detail}</pre>
+      <div className="permission-actions">
+        <button className="btn sm" disabled={busy} onClick={() => answer("deny")}>
+          {t("chat.deny")}
+        </button>
+        <div className="spacer" />
+        {item.rule && (
+          <button className="btn sm" disabled={busy} onClick={() => answer("always")}>
+            {t("chat.allowAlways", { rule: item.rule })}
+          </button>
+        )}
+        <button className="btn primary sm" disabled={busy} onClick={() => answer("once")}>
+          {t("chat.allowOnce")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function TurnView({
   turn,
   live,
   running,
+  projectId,
+  renderJob,
   onOpenRender,
   onRestore,
 }: {
   turn: Turn;
   live: boolean;
   running: boolean;
+  projectId: string;
+  renderJob: RenderJob | null; // the agent's render running in this turn, if any
   onOpenRender: (id: string) => void;
   onRestore: (snapshot: string) => void;
 }) {
   const [briefOpen, setBriefOpen] = useState(false);
   const [stepsOpen, setStepsOpen] = useState<boolean | null>(null);
-  const { user, steps, answer, errors, result } = turn;
+  const { user, steps, answer, errors, result, pending } = turn;
   const tools = steps.filter((s) => s.kind === "tool").length;
   const open = stepsOpen ?? live;
+  const lastRenderStep = steps.findLastIndex((s) => s.kind === "tool" && s.name === "mcp__studio__render");
   const hasStatus = live || result !== null;
 
   return (
@@ -350,11 +402,25 @@ function TurnView({
 
       {open && steps.length > 0 && (
         <div className="steps">
-          {steps.map((s) =>
-            s.kind === "tool" ? (
+          {steps.map((s, i) =>
+            s.kind === "permission" ? (
+              <div key={s.id} className={`step tool${s.status === "denied" ? " error" : ""}`}>
+                <span className="tool-name">{t(PERMISSION_KEY[s.status as keyof typeof PERMISSION_KEY])}</span>
+                <code>{s.detail}</code>
+              </div>
+            ) : s.kind === "tool" ? (
               <div key={s.id} className={`step tool${s.error ? " error" : ""}`}>
                 <span className="tool-name">{toolLabel(s.name)}</span>
-                {s.detail && <code>{s.detail}</code>}
+                {s.name === "mcp__studio__render" && live && renderJob && i === lastRenderStep ? (
+                  <span className="step-progress">
+                    <span className="bar">
+                      <i style={{ width: `${Math.round(renderJob.progress * 100)}%` }} />
+                    </span>
+                    {Math.round(renderJob.progress * 100)}%
+                  </span>
+                ) : (
+                  s.detail && <code>{s.detail}</code>
+                )}
               </div>
             ) : s.text.trim() ? (
               <div key={s.id} className="step note">
@@ -364,6 +430,10 @@ function TurnView({
           )}
         </div>
       )}
+
+      {pending.map((p) => (
+        <PermissionCard key={p.id} item={p} projectId={projectId} />
+      ))}
 
       {errors.map((e) => (
         <div key={e.id} className="msg error-box">
