@@ -629,3 +629,10 @@ kbd { font: 500 11px/1 "Segoe UI", sans-serif; padding: 3px 6px; border-radius: 
 /* ---------- chat usage ---------- */
 .pill.usage { background: var(--bg-3); color: var(--fg-2); font-variant-numeric: tabular-nums; }
 .btn.icon-only { min-width: 30px; padding-left: 0; padding-right: 0; justify-content: center; }
+
+/* Project delete */
+.card-wrap { position: relative; }
+.card-wrap .card-title { padding-right: 26px; }
+.card-wrap .project-menu-btn { position: absolute; right: 6px; bottom: 33px; height: 22px; min-height: 0; padding: 0 6px; line-height: 1; opacity: 0; }
+.card-wrap:hover .project-menu-btn, .card-wrap .project-menu-btn:focus-visible { opacity: 1; }
+.delete-text { margin: 0; overflow-wrap: anywhere; }

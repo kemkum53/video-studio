@@ -9,6 +9,8 @@ import { Modal } from "../ui/Modal";
 import { Segmented } from "../ui/Segmented";
 import { SettingsModal } from "../ui/SettingsModal";
 import { ShortcutsModal } from "../ui/ShortcutsModal";
+import { ContextMenu, type MenuState } from "../ui/ContextMenu";
+import { deleteLabel, DeleteProjectModal, ProjectMenuButton } from "../ui/ProjectDelete";
 
 type Dialog = "settings" | "import" | "create" | "shortcuts" | null;
 
@@ -16,6 +18,7 @@ export function Projects() {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [deleting, setDeleting] = useState<ProjectSummary | null>(null);
 
   const load = useCallback(() => {
     api
@@ -88,7 +91,9 @@ export function Projects() {
           </div>
         )}
         <div className="grid">
-          {projects?.map((p) => <ProjectCard key={p.id} p={p} />)}
+          {projects?.map((p) => (
+            <ProjectCard key={p.id} p={p} onDelete={() => setDeleting(p)} />
+          ))}
         </div>
       </main>
 
@@ -96,34 +101,61 @@ export function Projects() {
       {dialog === "shortcuts" && <ShortcutsModal onClose={close} />}
       {dialog === "import" && <ImportModal onClose={close} onDone={opened} />}
       {dialog === "create" && <CreateModal onClose={close} onDone={opened} onSample={() => void openSample()} />}
+      {deleting && (
+        <DeleteProjectModal
+          project={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setDeleting(null);
+            load();
+          }}
+        />
+      )}
     </div>
   );
 }
 
-function ProjectCard({ p }: { p: ProjectSummary }) {
+function ProjectCard({ p, onDelete }: { p: ProjectSummary; onDelete: () => void }) {
   const aspect = p.format ? `${p.format.width} / ${p.format.height}` : "9 / 16";
+  const [menu, setMenu] = useState<MenuState | null>(null);
   return (
-    <a className="card" href={`#/p/${encodeURIComponent(p.id)}`}>
-      <div className="card-media" style={{ aspectRatio: aspect }}>
-        {p.latestRenderId ? (
-          <img src={frameUrl(p.id, { w: 360 })} alt="" loading="lazy" />
-        ) : (
-          <div className="card-noimg">{t("common.noRender")}</div>
-        )}
-        <span className="badge engine">{p.engineLabel}</span>
-        {p.source === "linked" && <span className="badge linked">{t("projects.linked")}</span>}
-        {p.duration !== null && <span className="badge dur">{clock(p.duration)}</span>}
-      </div>
-      <div className="card-body">
-        <div className="card-title" title={p.name}>
-          {p.name}
+    <div
+      className="card-wrap"
+      data-testid={`project-${p.id}`}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setMenu({
+          x: e.clientX,
+          y: e.clientY,
+          title: p.name,
+          items: [{ label: deleteLabel(p), danger: true, onSelect: onDelete }],
+        });
+      }}
+    >
+      <a className="card" href={`#/p/${encodeURIComponent(p.id)}`}>
+        <div className="card-media" style={{ aspectRatio: aspect }}>
+          {p.latestRenderId ? (
+            <img src={frameUrl(p.id, { w: 360 })} alt="" loading="lazy" />
+          ) : (
+            <div className="card-noimg">{t("common.noRender")}</div>
+          )}
+          <span className="badge engine">{p.engineLabel}</span>
+          {p.source === "linked" && <span className="badge linked">{t("projects.linked")}</span>}
+          {p.duration !== null && <span className="badge dur">{clock(p.duration)}</span>}
         </div>
-        <div className="card-meta">
-          <span>{t("projects.versions", { n: p.renderCount })}</span>
-          <span>{date(p.updatedAt)}</span>
+        <div className="card-body">
+          <div className="card-title" title={p.name}>
+            {p.name}
+          </div>
+          <div className="card-meta">
+            <span>{t("projects.versions", { n: p.renderCount })}</span>
+            <span>{date(p.updatedAt)}</span>
+          </div>
         </div>
-      </div>
-    </a>
+      </a>
+      <ProjectMenuButton project={p} onDelete={onDelete} />
+      {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
+    </div>
   );
 }
 
@@ -201,7 +233,15 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: (id: st
   );
 }
 
-function CreateModal({ onClose, onDone, onSample }: { onClose: () => void; onDone: (id: string) => void; onSample: () => void }) {
+function CreateModal({
+  onClose,
+  onDone,
+  onSample,
+}: {
+  onClose: () => void;
+  onDone: (id: string) => void;
+  onSample: () => void;
+}) {
   const [name, setName] = useState("");
   const [engine, setEngine] = useState<NewEngine>("remotion");
   const [format, setFormat] = useState<NewFormat>("portrait");
@@ -212,7 +252,11 @@ function CreateModal({ onClose, onDone, onSample }: { onClose: () => void; onDon
     setBusy(true);
     setError(null);
     try {
-      const res = await api.createProject({ name: name.trim(), engine, format });
+      const res = await api.createProject({
+        name: name.trim(),
+        engine,
+        format,
+      });
       onDone(res.project.id);
     } catch (e) {
       if (e instanceof ApiError) setError(e.code === "invalid" ? t("create.error.invalid") : e.message);

@@ -59,10 +59,11 @@ test("a new Remotion project opens with no render yet", async ({ page }) => {
 test("playback keys move the playhead frame by frame", async ({ page }) => {
   await openDemo(page);
   await expect(timecode(page)).toHaveText("00:00:00:00");
-  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
-  await expect(timecode(page)).toHaveText("00:00:00:03");
+  // Quick presses: each one is a frame, none is lost to a seek still in flight.
+  for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowRight");
+  await expect(timecode(page)).toHaveText("00:00:00:10");
   await page.keyboard.press("Shift+ArrowRight");
-  await expect(timecode(page)).toHaveText("00:00:01:03");
+  await expect(timecode(page)).toHaveText("00:00:01:10");
   await page.keyboard.press("Home");
   await expect(timecode(page)).toHaveText("00:00:00:00");
   await page.keyboard.press("End");
@@ -272,8 +273,57 @@ test("the sample project opens with its marks and a first render queued", async 
   // The render needs the HyperFrames CLI and a browser download; stop it, the test is about the start.
   const pill = page.locator(".job-pill");
   await expect(pill).toBeVisible();
+  // A project is not deleted while its render runs.
+  await page.getByRole("button", { name: "Project menu" }).click();
+  await page.locator(".ctx").getByRole("button", { name: "Delete project" }).click();
+  const del = page.getByRole("dialog", { name: "Delete project" });
+  await del.getByRole("button", { name: "Delete project" }).click();
+  await expect(del).toContainText("Wait for the render to finish.");
+  await del.getByRole("button", { name: "Cancel" }).click();
+  expect(fs.existsSync(path.join(RUN, "projects", "sample-project"))).toBe(true);
   await pill.getByRole("button", { name: "Cancel render" }).click();
   await expect(pill).toBeHidden({ timeout: 20_000 });
   const jobs = (await (await request.get("/api/jobs?project=sample-project")).json()) as { status: string }[];
   expect(jobs.at(-1)?.status).toBe("canceled");
+});
+
+test("a linked folder leaves the list from its card and keeps its files", async ({ page, request }) => {
+  const folder = path.join(RUN, "outside", "import-me");
+  const res = await request.post("/api/projects/import", { data: { path: folder, mode: "link" } });
+  const { project } = (await res.json()) as { project: { id: string } };
+  await page.goto("/");
+  const card = page.getByTestId(`project-${project.id}`);
+  await card.click({ button: "right" });
+  await page.locator(".ctx").getByRole("button", { name: "Remove from list" }).click();
+  const dialog = page.getByRole("dialog", { name: "Remove from list" });
+  await expect(dialog).toContainText(folder);
+  await dialog.getByRole("button", { name: "Remove from list" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(card).toHaveCount(0);
+  expect(fs.existsSync(path.join(folder, "out", "first.mp4"))).toBe(true);
+});
+
+test("a project is deleted from the editor with its folder and marks", async ({ page, request }) => {
+  const id = "e2e-remotion";
+  await request.put(`/api/projects/${id}/edits`, {
+    data: { items: [{ id: "m1", kind: "marker", start: 0, note: "x", createdAt: new Date().toISOString() }] },
+  });
+  const data = path.join(RUN, "data", "projects", id);
+  expect(fs.existsSync(data)).toBe(true);
+  await page.goto(`/#/p/${id}`);
+  await page.getByRole("button", { name: "Project menu" }).click();
+  await page.locator(".ctx").getByRole("button", { name: "Delete project" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete project" });
+  await expect(dialog).toContainText("E2E Remotion and all its versions are deleted from disk.");
+  // Cancel first: nothing is touched.
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(fs.existsSync(path.join(RUN, "projects", id))).toBe(true);
+  await page.getByRole("button", { name: "Project menu" }).click();
+  await page.locator(".ctx").getByRole("button", { name: "Delete project" }).click();
+  await dialog.getByRole("button", { name: "Delete project" }).click();
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await expect(page.getByTestId(`project-${id}`)).toHaveCount(0);
+  expect(fs.existsSync(path.join(RUN, "projects", id))).toBe(false);
+  expect(fs.existsSync(data)).toBe(false);
+  expect((await request.get(`/api/projects/${id}`)).status()).toBe(404);
 });

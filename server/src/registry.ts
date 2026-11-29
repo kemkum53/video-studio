@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { DATA_DIR, PROJECTS_DIR, REGISTRY_FILE } from "./config.js";
+import { DATA_DIR, OVERRIDES_DIR, PROJECTS_DIR, REGISTRY_FILE, SNAPSHOTS_DIR } from "./config.js";
 import { detectEngine } from "./engines/index.js";
 import { isDir } from "./fsutil.js";
 
@@ -172,11 +172,24 @@ export async function importProject(
   return { entry, created: true };
 }
 
-// Removes a linked project from the list; the folder itself is not touched.
-export async function unlinkProject(id: string): Promise<boolean> {
-  const entries = await loadLinked();
-  const next = entries.filter((e) => e.id !== id);
-  if (next.length === entries.length) return false;
-  await saveLinked(next);
-  return true;
+// Removes a project and the studio's data about it (marks, chat, snapshots).
+// A linked project only leaves the list; its folder is not touched.
+// A native project's folder is deleted.
+export async function removeProject(id: string): Promise<"unlinked" | "deleted" | null> {
+  const entry = await getEntry(id);
+  if (!entry) return null;
+  if (entry.source === "linked") {
+    await saveLinked((await loadLinked()).filter((e) => e.id !== id));
+  } else {
+    const rel = path.relative(PROJECTS_DIR, entry.path);
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || rel.includes(path.sep)) {
+      throw new Error(`refusing to delete a folder outside the projects folder: ${entry.path}`);
+    }
+    // Windows can hold a file open for a moment after the last read (video streams, thumbnails).
+    await fs.rm(entry.path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+  for (const dir of [path.join(DATA_DIR, "projects", id), path.join(OVERRIDES_DIR, id), path.join(SNAPSHOTS_DIR, id)]) {
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+  return entry.source === "linked" ? "unlinked" : "deleted";
 }

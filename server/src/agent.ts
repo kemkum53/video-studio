@@ -740,6 +740,14 @@ export function isRunning(projectId: string): boolean {
   return sessions.get(projectId)?.busy ?? false;
 }
 
+// Drops the in-memory session of a removed project, so no pending save writes its chat back.
+export function forgetSession(projectId: string): void {
+  const s = sessions.get(projectId);
+  if (!s) return;
+  if (s.saveTimer) clearTimeout(s.saveTimer);
+  sessions.delete(projectId);
+}
+
 const TEST_TIMEOUT_MS = 45_000;
 
 // One short request through a provider, to check the connection and measure it.

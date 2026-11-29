@@ -13,6 +13,9 @@ export class PlayerController {
   private video: FrameCallbackVideo | null = null;
   private handle: number | null = null;
   private detach: (() => void) | null = null;
+  // Frame of the seek in flight. Frames reported for earlier seeks arrive late and would
+  // move the playhead back, so they are ignored until the video lands here.
+  private target: number | null = null;
   fps = 30;
   totalFrames = 1;
   // Monitor volume only; never touches the rendered file.
@@ -37,15 +40,19 @@ export class PlayerController {
     const onPause = () => this.store.setPlaying(false);
     const onTime = () => {
       // Fallback when requestVideoFrameCallback is missing.
-      if (!v.requestVideoFrameCallback) this.store.setFrame(this.timeToFrame(v.currentTime));
+      if (!v.requestVideoFrameCallback) this.report(this.timeToFrame(v.currentTime));
+    };
+    const onSeeked = () => {
+      if (!v.seeking) this.target = null;
     };
     v.addEventListener("play", onPlay);
     v.addEventListener("pause", onPause);
     v.addEventListener("ended", onPause);
     v.addEventListener("timeupdate", onTime);
+    v.addEventListener("seeked", onSeeked);
 
     const loop = (_now: number, meta: { mediaTime: number }) => {
-      this.store.setFrame(this.timeToFrame(meta.mediaTime));
+      this.report(this.timeToFrame(meta.mediaTime));
       this.handle = v.requestVideoFrameCallback!(loop);
     };
     if (v.requestVideoFrameCallback) this.handle = v.requestVideoFrameCallback(loop);
@@ -55,9 +62,18 @@ export class PlayerController {
       v.removeEventListener("pause", onPause);
       v.removeEventListener("ended", onPause);
       v.removeEventListener("timeupdate", onTime);
+      v.removeEventListener("seeked", onSeeked);
       if (this.handle !== null) v.cancelVideoFrameCallback?.(this.handle);
       this.handle = null;
     };
+  }
+
+  private report(frame: number): void {
+    if (this.target !== null) {
+      if (frame !== this.target) return;
+      this.target = null;
+    }
+    this.store.setFrame(frame);
   }
 
   timeToFrame(t: number): number {
@@ -75,7 +91,9 @@ export class PlayerController {
   seekFrame(frame: number): void {
     const f = Math.min(this.totalFrames - 1, Math.max(0, Math.round(frame)));
     this.store.setFrame(f);
-    if (this.video) this.video.currentTime = (f + 0.5) / this.fps;
+    if (!this.video) return;
+    this.target = f;
+    this.video.currentTime = (f + 0.5) / this.fps;
   }
 
   seekTime(t: number): void {
@@ -90,6 +108,7 @@ export class PlayerController {
   play(rate = 1): void {
     if (!this.video) return;
     this.video.playbackRate = rate;
+    this.target = null;
     if (this.frame >= this.totalFrames - 1) this.seekFrame(0);
     void this.video.play();
   }

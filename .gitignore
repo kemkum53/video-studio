@@ -9,3 +9,6 @@ web.log
 e2e/.run/
 test-results/
 playwright-report/
+
+# Personal work log
+PLAN.md

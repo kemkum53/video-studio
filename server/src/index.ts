@@ -9,7 +9,7 @@ import { preflight } from "./preflight.js";
 import { freeFileName, isFile, isInside, safeFileName, toPosix } from "./fsutil.js";
 import { frame, loudness, peaks, probe } from "./media.js";
 import { adapterFor, detail, findRender, NotFound, requireEntry, summary, timeline } from "./projects.js";
-import { ImportError, importProject, listEntries, unlinkProject } from "./registry.js";
+import { ImportError, importProject, listEntries, removeProject } from "./registry.js";
 import { CreateError, createProject, createSample } from "./create.js";
 import { cancelJob, compositions, enqueue, enqueueExport, listJobs, RenderError, subscribeJobs } from "./render.js";
 import { InvalidEdits, readEdits, writeEdits } from "./edits.js";
@@ -21,6 +21,7 @@ import {
   AgentNotConfigured,
   broadcastState,
   chatState,
+  forgetSession,
   isRunning,
   reset,
   send,
@@ -100,12 +101,18 @@ app.post<{ Body: { name?: unknown; engine?: unknown; format?: unknown } }>("/api
   return reply.code(201).send({ created: true, project: await summary(entry) });
 });
 
-// Only linked projects can be removed from the list; their folder stays where it is.
+// A linked project leaves the list and keeps its folder; a project inside the projects folder is deleted.
 app.delete<{ Params: { id: string } }>("/api/projects/:id", async (req, reply) => {
-  if (!(await unlinkProject(req.params.id))) {
-    return reply.code(404).send({ error: "not_found", message: "not a linked project" });
+  const id = req.params.id;
+  await requireEntry(id);
+  if (isRunning(id)) throw new AgentBusy("stop the agent before removing the project");
+  if (listJobs(id).some((j) => j.status === "queued" || j.status === "running")) {
+    return reply.code(409).send({ error: "jobs_running", message: "a render or export of this project is still running" });
   }
-  return { ok: true };
+  forgetSession(id);
+  const removed = await removeProject(id);
+  if (!removed) return reply.code(404).send({ error: "not_found", message: "project not found" });
+  return { ok: true, removed };
 });
 
 app.get<{ Params: { id: string } }>("/api/projects/:id", async (req) => detail(req.params.id));

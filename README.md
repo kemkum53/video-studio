@@ -65,6 +65,11 @@ reads a folder where it is, which suits large projects. Linked projects are list
 Studio data about a project (marks, chat, caches, source copies) lives in `data/`, never in the
 project folder.
 
+A project is deleted from its card menu (right click or the `⋯` button) or from the `⋯` next
+to its name in the editor. A project inside `projects/` is deleted with its folder; a linked
+one only leaves the list and its folder stays. Either way its marks, chat and source copies in
+`data/` go too. Deleting waits until Claude and the project's renders have stopped.
+
 ## Working with Claude
 
 1. Mark what should change: I and O set a range, M a marker, C a cut, X a trim, N a note.

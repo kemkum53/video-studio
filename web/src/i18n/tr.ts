@@ -369,4 +369,13 @@ export const tr: Record<MessageKey, string> = {
 
   "projects.sample": "Örnek projeyi aç",
   "projects.sampleBusy": "Hazırlanıyor",
+
+  "project.menu": "Proje menüsü",
+  "project.delete": "Projeyi sil",
+  "project.unlink": "Listeden çıkar",
+  "project.deleteText": "{name} ve bütün sürümleri diskten silinir. Geri alınamaz.",
+  "project.unlinkText": "İşaretler ve sohbet silinir. Klasör yerinde kalır: {path}",
+  "project.deleting": "Siliniyor",
+  "project.error.agent_busy": "Önce Claude'u durdur.",
+  "project.error.jobs_running": "Render bitene kadar bekle.",
 };

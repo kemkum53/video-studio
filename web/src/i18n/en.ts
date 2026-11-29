@@ -368,6 +368,15 @@ export const en = {
 
   "projects.sample": "Open the sample project",
   "projects.sampleBusy": "Preparing",
+
+  "project.menu": "Project menu",
+  "project.delete": "Delete project",
+  "project.unlink": "Remove from list",
+  "project.deleteText": "{name} and all its versions are deleted from disk. This cannot be undone.",
+  "project.unlinkText": "Marks and chat are deleted. The folder stays at {path}",
+  "project.deleting": "Deleting",
+  "project.error.agent_busy": "Stop Claude first.",
+  "project.error.jobs_running": "Wait for the render to finish.",
 } as const;
 
 export type MessageKey = keyof typeof en;

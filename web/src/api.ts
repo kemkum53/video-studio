@@ -72,6 +72,8 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(input),
     }),
+  deleteProject: (id: string) =>
+    request<{ ok: true; removed: "unlinked" | "deleted" }>(`/api/projects/${encodeURIComponent(id)}`, json("DELETE")),
   edits: (id: string) => request<EditList>(`/api/projects/${id}/edits`),
   saveEdits: (id: string, items: EditItem[]) =>
     request<EditList>(`/api/projects/${id}/edits`, {

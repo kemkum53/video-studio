@@ -6,3 +6,4 @@ projects
 web/dist
 *.log
 e2e/.run
+PLAN.md

@@ -12,6 +12,7 @@ import { AssetsPanel, EditsPanel, Inspector } from "./Panels";
 import { ChatPanel } from "./Chat";
 import { SettingsModal } from "../ui/SettingsModal";
 import { ShortcutsModal } from "../ui/ShortcutsModal";
+import { DeleteProjectModal, ProjectMenuButton } from "../ui/ProjectDelete";
 import { VersionsPanel } from "./Versions";
 import { ExportDialog } from "./ExportDialog";
 import { Player } from "./Player";
@@ -38,7 +39,7 @@ export function Editor({ projectId }: { projectId: string }) {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [inOut, setInOut] = useState<InOut>({ in: null, out: null });
   const [leftTab, setLeftTab] = useState<"assets" | "edits" | "versions">("assets");
-  const [dialog, setDialog] = useState<"settings" | "shortcuts" | "export" | null>(null);
+  const [dialog, setDialog] = useState<"settings" | "shortcuts" | "export" | "delete" | null>(null);
   const [versionsKey, setVersionsKey] = useState(0);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [focusEditId, setFocusEditId] = useState<string | null>(null);
@@ -687,6 +688,7 @@ export function Editor({ projectId }: { projectId: string }) {
         </button>
         <div className="title">{detail.project.name}</div>
         <span className="badge engine static">{detail.project.engineLabel}</span>
+        <ProjectMenuButton project={detail.project} onDelete={() => setDialog("delete")} />
         {saveError && <span className="error-text small">{t("editor.saveFailed", { error: saveError })}</span>}
         <div className="spacer" />
         <RenderControl projectId={projectId} onOpenRender={(id) => reloadDetail(id)} />
@@ -844,6 +846,9 @@ export function Editor({ projectId }: { projectId: string }) {
 
       {dialog === "settings" && <SettingsModal onClose={() => setDialog(null)} onShortcuts={() => setDialog("shortcuts")} />}
       {dialog === "shortcuts" && <ShortcutsModal onClose={() => setDialog(null)} />}
+      {dialog === "delete" && (
+        <DeleteProjectModal project={detail.project} onClose={() => setDialog(null)} onDeleted={() => navigate("#/")} />
+      )}
       {dialog === "export" && (
         <ExportDialog
           projectId={projectId}
