@@ -4,7 +4,11 @@ services:
     image: video-studio
     ports:
       # Only this machine can reach the studio; it has no login.
-      - "127.0.0.1:8420:8420"
+      # STUDIO_PORT=8500 docker compose up -d   to use another port.
+      - "127.0.0.1:${STUDIO_PORT:-8420}:8420"
+    environment:
+      # The address shown to MCP clients and in Settings.
+      STUDIO_PUBLIC_URL: "http://127.0.0.1:${STUDIO_PORT:-8420}"
     volumes:
       - ./projects:/app/projects
       - ./data:/app/data

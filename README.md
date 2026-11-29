@@ -81,6 +81,8 @@ docker compose up -d --build
 
 Projects and studio data are kept in `./projects` and `./data` next to the compose file. The
 port is published on 127.0.0.1 only: the studio has no login, so do not expose it to a network.
+Another port: `STUDIO_PORT=8500 docker compose up -d --build`. The image (about 2.5 GB) already
+holds the HyperFrames CLI and its headless Chrome, so the first render does not download them.
 
 ## Projects
 
