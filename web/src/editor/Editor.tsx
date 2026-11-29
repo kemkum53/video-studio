@@ -26,7 +26,14 @@ import type { ContextTarget, InOut, Selection } from "./types";
 
 const SAVE_DELAY = 400;
 
-export function Editor({ projectId }: { projectId: string }) {
+// A version and moment to open, from the address (#/p/<id>?render=..&t=..).
+export interface Focus {
+  render?: string;
+  t?: number;
+  key: string; // changes with every request, so the same place can be asked for again
+}
+
+export function Editor({ projectId, focus = null }: { projectId: string; focus?: Focus | null }) {
   const controller = useMemo(() => new PlayerController(), []);
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [renderId, setRenderId] = useState<string | null>(null);
@@ -68,13 +75,18 @@ export function Editor({ projectId }: { projectId: string }) {
   // Clear the timeline only when switching versions; a refresh of the same one keeps it on
   // screen (and the inspector open) until the new data arrives.
   const shownRender = useRef<string | null | undefined>(undefined);
+  const timelineRender = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     if (!detail) return;
     if (shownRender.current !== renderId) setTimeline(null);
     shownRender.current = renderId;
     api
       .timeline(projectId, renderId ?? undefined)
-      .then(setTimeline)
+      .then((tl) => {
+        if (shownRender.current !== renderId) return; // a newer version was picked meanwhile
+        timelineRender.current = renderId;
+        setTimeline(tl);
+      })
       .catch((e: Error) => setError(e.message));
   }, [projectId, renderId, detail]);
 
@@ -156,6 +168,34 @@ export function Editor({ projectId }: { projectId: string }) {
   useEffect(() => {
     if (timeline) controller.configure(timeline.format.fps, timeline.duration);
   }, [timeline, controller]);
+
+  // Go to the version and moment asked for in the address, once both are loaded.
+  const pendingFocus = useRef<(Focus & { reloaded?: boolean }) | null>(null);
+  const focusKey = focus?.key;
+  useEffect(() => {
+    pendingFocus.current = focus ? { ...focus } : null;
+  }, [focusKey]);
+  // Runs after every render: the step it waits for (versions, timeline) may come from any of them.
+  useEffect(() => {
+    const f = pendingFocus.current;
+    if (!f || !detail) return;
+    const want = f.render ?? detail.renders[0]?.id ?? null;
+    if (want !== renderId) {
+      if (detail.renders.some((r) => r.id === want)) setRenderId(want);
+      else if (!f.reloaded) {
+        // Rendered after this page loaded.
+        f.reloaded = true;
+        reloadDetail(want ?? undefined);
+      } else pendingFocus.current = null;
+      return;
+    }
+    if (!timeline || timelineRender.current !== renderId) return;
+    pendingFocus.current = null;
+    if (f.t !== undefined) {
+      controller.pause();
+      controller.seekTime(f.t);
+    }
+  });
 
   // Fit the whole film into the timeline on first load.
   useEffect(() => {

@@ -3,6 +3,7 @@ import type { ProviderInput, ProviderKind, ProviderTest, ProviderView, SettingsV
 import { api } from "../api";
 import { fmtNumber, LANGS, setLang, t, useLang, type Lang } from "../i18n";
 import { providerErrorText } from "../providerErrors";
+import { ConnectClaude } from "./ConnectClaude";
 import { Modal } from "./Modal";
 
 function kindLabel(kind: ProviderKind): string {
@@ -299,6 +300,8 @@ export function SettingsModal({ onClose, onShortcuts }: { onClose: () => void; o
         )}
 
         {!draft && error && <div className="error-text small">{error}</div>}
+
+        <ConnectClaude />
       </div>
     </Modal>
   );

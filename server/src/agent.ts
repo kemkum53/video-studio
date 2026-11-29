@@ -13,7 +13,6 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import { z } from "zod";
 import type {
   ChatEvent,
   ChatItem,
@@ -29,13 +28,11 @@ import { detail, requireEntry } from "./projects.js";
 import type { RegistryEntry } from "./registry.js";
 import { connection } from "./settings.js";
 import { takeSnapshot } from "./snapshots.js";
-import { cancelJob, enqueue, enqueueExport, exportResult, listJobs, waitForJob } from "./render.js";
-import { onEditsChanged, readEdits, setEditStatus } from "./edits.js";
-import { frame, probe } from "./media.js";
-import { findRender } from "./projects.js";
-import { PRESETS } from "./exporter.js";
+import { cancelJob, listJobs } from "./render.js";
+import { onEditsChanged, setEditStatus } from "./edits.js";
 import { addRule, allowedRules, checkCommand, coveredByRules } from "./permissions.js";
 import { briefFrames, type BriefFrame } from "./briefFrames.js";
+import { DESCRIPTIONS, editsTool, exportTool, lookTool, markDoneTool, renderTool, SHAPES } from "./studioTools.js";
 
 type ContentBlockParam = Exclude<SDKUserMessage["message"]["content"], string>[number];
 
@@ -231,117 +228,21 @@ function studioTools(projectId: string) {
     name: STUDIO_SERVER,
     version: "1.0.0",
     tools: [
-      tool(
-        "render",
-        "Render a new version of this video in the studio and wait until it is done. Returns the new render id and file. " +
-          "Rendering takes from seconds to several minutes; the user sees progress in the studio.",
-        {
-          quality: z.enum(["draft", "final"]).optional().describe("final (default) or draft: half scale, faster"),
-          composition: z.string().optional().describe("Remotion composition id; omit for the default one"),
-        },
-        async (args) => {
-          const job = await enqueue(projectId, { ...args, requestedBy: "agent" });
-          const done = await waitForJob(job.id);
-          if (done.status === "done") {
-            return { content: [{ type: "text", text: `Rendered ${done.renderId} (${done.quality}).` }] };
-          }
-          const why = done.status === "canceled" ? "The render was canceled." : `Render failed: ${done.error ?? "unknown error"}`;
-          const tail = done.log.slice(-15).join("\n");
-          return { content: [{ type: "text", text: `${why}\nLast output:\n${tail}` }], isError: true };
-        },
-      ),
-      tool(
-        "look",
-        "Look at frames of a render: returns them as images. Use it after a render to check that the change " +
-          "came out as intended, at the moments the edits point at. Give times in seconds or frame numbers.",
-        {
-          seconds: z.array(z.number().min(0)).max(MAX_LOOK).optional(),
-          frames: z.array(z.number().int().min(0)).max(MAX_LOOK).optional(),
-          render: z.string().optional().describe("render id; the newest render when omitted"),
-        },
-        async (args) => {
-          const entry = await requireEntry(projectId);
-          const render = await findRender(entry, args.render);
-          if (!render) return { content: [{ type: "text", text: "No such render." }], isError: true };
-          const info = await probe(render.absPath);
-          const fps = info.format?.fps ?? 30;
-          const last = Math.max(0, Math.floor(info.duration * fps) - 1);
-          const list = [
-            ...(args.frames ?? []),
-            ...(args.seconds ?? []).map((t) => Math.floor(t * fps + 1e-3)),
-          ].slice(0, MAX_LOOK);
-          if (!list.length) return { content: [{ type: "text", text: "Give seconds or frames." }], isError: true };
-          const content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> = [];
-          for (const f of list.map((n) => Math.min(n, last))) {
-            const file = await frame(render.absPath, (f + 0.5) / fps, LOOK_WIDTH);
-            content.push({ type: "text", text: `${render.id} frame ${f} (${(f / fps).toFixed(2)} s)` });
-            content.push({ type: "image", data: (await fs.readFile(file)).toString("base64"), mimeType: "image/jpeg" });
-          }
-          return { content };
-        },
-      ),
+      tool("render", DESCRIPTIONS.render, SHAPES.render, (args) => renderTool(projectId, args)),
+      tool("look", DESCRIPTIONS.look + " Look at the moments the edits point at.", SHAPES.look, (args) => lookTool(projectId, args)),
       tool(
         "edits",
-        "List the review marks of this project with their number (#ref), status, time and note. " +
-          "Use it when the user refers to a mark by number that is not in the current message.",
-        {
-          status: z.enum(["open", "sent", "done", "all"]).optional().describe("default: all"),
-        },
-        async (args) => {
-          const { items } = await readEdits(projectId);
-          const list = items.filter((e) => !args.status || args.status === "all" || e.status === args.status);
-          if (!list.length) return { content: [{ type: "text", text: "No marks." }] };
-          const text = [...list]
-            .sort((a, b) => a.ref - b.ref)
-            .map((e) => {
-              const when = e.end === undefined ? `${e.start.toFixed(2)} s` : `${e.start.toFixed(2)}-${e.end.toFixed(2)} s`;
-              const done = e.status === "done" && e.doneNote ? ` (done: ${e.doneNote})` : "";
-              return `#${e.ref} ${e.kind} ${e.status} ${when} on ${e.renderId ?? "?"}${done}${e.note ? `\n   ${e.note.replace(/\n/g, "\n   ")}` : ""}`;
-            })
-            .join("\n");
-          return { content: [{ type: "text", text }] };
-        },
+        DESCRIPTIONS.edits + " Use it when the user refers to a mark by number that is not in the current message.",
+        SHAPES.edits,
+        (args) => editsTool(projectId, args),
       ),
       tool(
         "mark_edits_done",
-        "Mark review marks as carried out, after the change is made (and rendered, when it changes the video). " +
-          "Only mark what you actually did; leave the rest open and say why in your reply.",
-        {
-          refs: z.array(z.number().int().positive()).min(1).describe("mark numbers, e.g. [3, 5] for #3 and #5"),
-          note: z.string().max(300).optional().describe("one short line on what was done"),
-          render: z.string().optional().describe("id of the render that carries the change"),
-        },
-        async (args) => {
-          const changed = await setEditStatus(projectId, args.refs, "done", { doneNote: args.note, doneIn: args.render });
-          const missing = args.refs.filter((r) => !changed.some((e) => e.ref === r));
-          const text = changed.length
-            ? `Marked done: ${changed.map((e) => `#${e.ref}`).join(", ")}.${missing.length ? ` Not found: ${missing.map((r) => `#${r}`).join(", ")}.` : ""}`
-            : "None of these marks exist.";
-          return { content: [{ type: "text", text }], isError: !changed.length };
-        },
+        DESCRIPTIONS.markDone + " Leave the rest open and say why in your reply.",
+        SHAPES.markDone,
+        (args) => markDoneTool(projectId, args),
       ),
-      tool(
-        "export",
-        "Export a finished render for a platform (size, bitrate, loudness). Only when the user asks for an export. " +
-          `Presets: vertical (Reels, TikTok, Shorts: ${PRESETS.vertical.frame!.join("x")}, ${PRESETS.vertical.lufs} LUFS), ` +
-          `youtube (same size, ${PRESETS.youtube.lufs} LUFS), whatsapp (small file, ${PRESETS.whatsapp.lufs} LUFS).`,
-        {
-          preset: z.enum(["vertical", "youtube", "whatsapp"]),
-          render: z.string().optional().describe("render id; the newest render when omitted"),
-        },
-        async (args) => {
-          const job = await enqueueExport(projectId, { preset: args.preset, renderId: args.render, requestedBy: "agent" });
-          const done = await waitForJob(job.id);
-          const res = exportResult(job.id);
-          if (done.status === "done" && res) {
-            const mb = (res.sizeBytes / 1e6).toFixed(1);
-            const lufs = res.lufsAfter === null ? "no sound" : `${res.lufsAfter} LUFS (was ${res.lufsBefore ?? "?"})`;
-            return { content: [{ type: "text", text: `Exported exports/${res.file}: ${res.width}x${res.height}, ${mb} MB, ${lufs}.` }] };
-          }
-          const why = done.status === "canceled" ? "The export was canceled." : `Export failed: ${done.error ?? "unknown error"}`;
-          return { content: [{ type: "text", text: `${why}\n${done.log.slice(-10).join("\n")}` }], isError: true };
-        },
-      ),
+      tool("export", DESCRIPTIONS.export, SHAPES.export, (args) => exportTool(projectId, args)),
     ],
   });
 }
@@ -364,9 +265,6 @@ const NOT_IN_STUDIO = [
   "TaskStop",
   "Workflow",
 ];
-
-const MAX_LOOK = 8;
-const LOOK_WIDTH = 640;
 
 // The edit list with the marked frames as images, sent as one user message.
 async function* withFrames(text: string, frames: BriefFrame[]): AsyncGenerator<SDKUserMessage> {

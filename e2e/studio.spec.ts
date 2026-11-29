@@ -327,3 +327,66 @@ test("a project is deleted from the editor with its folder and marks", async ({ 
   expect(fs.existsSync(data)).toBe(false);
   expect((await request.get(`/api/projects/${id}`)).status()).toBe(404);
 });
+
+test("the page has the studio icon", async ({ page, request }) => {
+  await page.goto("/");
+  await expect(page.locator('link[rel="icon"][type="image/svg+xml"]')).toHaveAttribute("href", "/favicon.svg");
+  for (const [file, type] of [
+    ["/favicon.svg", "image/svg+xml"],
+    ["/favicon-32.png", "image/png"],
+    ["/apple-touch-icon.png", "image/png"],
+  ]) {
+    const res = await request.get(file);
+    expect(res.status(), file).toBe(200);
+    expect(res.headers()["content-type"], file).toContain(type);
+  }
+});
+
+test("Claude connects over MCP, changes a project and shows it in the open tab", async ({ page, request, baseURL }) => {
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+  const client = new Client({ name: "e2e", version: "1" });
+  await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", baseURL)));
+  type Out = { content: { type: string; text?: string; mimeType?: string }[]; isError?: boolean };
+  const call = async (name: string, args: Record<string, unknown>) => (await client.callTool({ name, arguments: args })) as Out;
+  const textOf = (r: Out) => r.content.map((c) => c.text ?? "").join("\n");
+
+  // The settings show how to connect.
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByLabel("Claude Code")).toHaveText(`claude mcp add --transport http video-studio ${baseURL}/mcp`);
+  await expect(page.getByLabel("Claude Desktop")).toContainText("mcp-stdio.mjs");
+  await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Close" }).click();
+
+  expect(textOf(await call("list_projects", {}))).toContain("demo");
+  expect(textOf(await call("project_info", { project: "demo" }))).toContain("Renders, newest first:");
+
+  await call("write_file", { project: "demo", path: "notes/plan.txt", content: "first cut" });
+  await call("edit_file", { project: "demo", path: "notes/plan.txt", old_text: "first", new_text: "second" });
+  expect(textOf(await call("read_file", { project: "demo", path: "notes/plan.txt" }))).toBe("second cut");
+  expect(fs.readFileSync(path.join(DEMO, "notes", "plan.txt"), "utf8")).toBe("second cut");
+  expect((await call("read_file", { project: "demo", path: "../import-me/package.json" })).isError).toBe(true);
+  expect((await call("write_file", { project: "demo", path: "renders/v9.mp4", content: "x" })).isError).toBe(true);
+
+  const look = await call("look", { project: "demo", seconds: [6] });
+  expect(look.content.filter((c) => c.type === "image").map((c) => c.mimeType)).toEqual(["image/jpeg"]);
+
+  // The studio tab on the projects page follows "show" to the version and the moment.
+  const shown = textOf(await call("show", { project: "demo", render: "v1", seconds: 6 }));
+  expect(shown).toContain("Opened in the studio tab.");
+  await expect(page).toHaveURL(/#\/p\/demo\?render=v1&t=6/);
+  await expect(page.locator(".version-select select").first()).toHaveValue("v1");
+  await expect(timecode(page)).toHaveText("00:00:06:00");
+  // Asked again for another moment of the newest version, from inside the editor.
+  await call("show", { project: "demo", seconds: 2 });
+  await expect(page.locator(".version-select select").first()).toHaveValue("v2");
+  await expect(timecode(page)).toHaveText("00:00:02:00");
+  await client.close();
+
+  // A page on another site cannot drive the studio.
+  const foreign = await request.post("/mcp", {
+    headers: { origin: "https://example.org", accept: "application/json, text/event-stream" },
+    data: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+  });
+  expect(foreign.status()).toBe(403);
+});

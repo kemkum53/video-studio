@@ -377,6 +377,10 @@ export const en = {
   "project.deleting": "Deleting",
   "project.error.agent_busy": "Stop Claude first.",
   "project.error.jobs_running": "Wait for the render to finish.",
+
+  "settings.connect": "Use from Claude Code or Desktop",
+  "settings.copy": "Copy",
+  "settings.copied": "Copied",
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -16,6 +16,9 @@ export class PlayerController {
   // Frame of the seek in flight. Frames reported for earlier seeks arrive late and would
   // move the playhead back, so they are ignored until the video lands here.
   private target: number | null = null;
+  // Frame to show once a newly attached video has loaded: where the playhead was, or the
+  // last seek made while it loaded.
+  private resume = 0;
   fps = 30;
   totalFrames = 1;
   // Monitor volume only; never touches the rendered file.
@@ -31,6 +34,7 @@ export class PlayerController {
     this.detach?.();
     this.detach = null;
     this.video = video as FrameCallbackVideo | null;
+    this.resume = this.store.getFrame();
     if (!this.video) return;
     const v = this.video;
     v.volume = this.audio.volume;
@@ -88,9 +92,14 @@ export class PlayerController {
     return this.store.getFrame();
   }
 
+  get resumeFrame(): number {
+    return this.resume;
+  }
+
   seekFrame(frame: number): void {
     const f = Math.min(this.totalFrames - 1, Math.max(0, Math.round(frame)));
     this.store.setFrame(f);
+    this.resume = f;
     if (!this.video) return;
     this.target = f;
     this.video.currentTime = (f + 0.5) / this.fps;

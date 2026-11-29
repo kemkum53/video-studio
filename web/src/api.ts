@@ -112,6 +112,7 @@ export const api = {
   restoreSnapshot: (id: string, sid: string) =>
     request<{ restored: number; backup: SnapshotInfo }>(`/api/projects/${id}/snapshots/${sid}/restore`, json("POST")),
   settings: () => request<SettingsView>("/api/settings"),
+  connectInfo: () => request<{ bridge: string | null }>("/api/connect"),
   addProvider: (input: ProviderInput) => request<SettingsView>("/api/settings/providers", json("POST", input)),
   updateProvider: (pid: string, input: ProviderInput) =>
     request<SettingsView>(`/api/settings/providers/${pid}`, json("PUT", input)),

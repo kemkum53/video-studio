@@ -378,4 +378,8 @@ export const tr: Record<MessageKey, string> = {
   "project.deleting": "Siliniyor",
   "project.error.agent_busy": "Önce Claude'u durdur.",
   "project.error.jobs_running": "Render bitene kadar bekle.",
+
+  "settings.connect": "Claude Code veya Desktop'tan kullan",
+  "settings.copy": "Kopyala",
+  "settings.copied": "Kopyalandı",
 };

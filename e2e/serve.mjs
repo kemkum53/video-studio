@@ -87,6 +87,7 @@ Object.assign(env, {
   ANTHROPIC_AUTH_TOKEN: "test-token",
   CLAUDE_CONFIG_DIR: path.join(run, "claude"),
   LOG_LEVEL: "warn",
+  STUDIO_NO_BROWSER: "1", // "show" with no tab open must not start a browser on this machine
 });
 
 const win = process.platform === "win32";

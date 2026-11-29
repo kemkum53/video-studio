@@ -4,7 +4,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
-import { DATA_DIR, HOST, PORT, WEB_DIST } from "./config.js";
+import { DATA_DIR, HOST, PORT, STUDIO_HOME, WEB_DIST } from "./config.js";
 import { preflight } from "./preflight.js";
 import { freeFileName, isFile, isInside, safeFileName, toPosix } from "./fsutil.js";
 import { frame, loudness, peaks, probe } from "./media.js";
@@ -32,6 +32,8 @@ import {
 import { deleteProvider, InvalidSettings, setActiveProvider, settingsView, upsertProvider } from "./settings.js";
 import type { ProviderInput, VersionInfo } from "../../shared/contract.js";
 import { listSnapshots, restoreSnapshot, SnapshotNotFound, takeSnapshot } from "./snapshots.js";
+import { handleMcp } from "./mcp.js";
+import { addViewer, inContainer } from "./show.js";
 
 const problems = preflight();
 if (problems.length) {
@@ -231,6 +233,45 @@ app.get("/api/jobs/stream", async (req, reply) => {
     off();
   });
 });
+
+// Requests for the open studio tabs (show a project at a moment), sent by MCP clients.
+app.get("/api/events", async (req, reply) => {
+  reply.hijack();
+  const res = reply.raw;
+  res.writeHead(200, {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "no-cache",
+    connection: "keep-alive",
+    "x-accel-buffering": "no",
+  });
+  const off = addViewer((e) => res.write(`data: ${JSON.stringify(e)}\n\n`));
+  const ping = setInterval(() => res.write(": ping\n\n"), 15000);
+  req.raw.on("close", () => {
+    clearInterval(ping);
+    off();
+  });
+});
+
+// ---------- MCP ----------
+
+// What the settings show for connecting Claude Code or Claude Desktop. The stdio bridge
+// only helps when the studio runs on this computer, not in a container.
+app.get("/api/connect", async () => ({
+  bridge: inContainer() ? null : path.join(STUDIO_HOME, "server", "mcp-stdio.mjs"),
+}));
+// Stateless Streamable HTTP: POST only; there are no sessions to resume or close.
+app.post("/mcp", { bodyLimit: 300 * 1024 * 1024 }, async (req, reply) => {
+  reply.hijack();
+  await handleMcp(req.raw, reply.raw, req.body);
+});
+for (const method of ["GET", "DELETE"] as const) {
+  app.route({
+    method,
+    url: "/mcp",
+    handler: async (_req, reply) =>
+      reply.code(405).header("allow", "POST").send({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null }),
+  });
+}
 
 // ---------- exports ----------
 

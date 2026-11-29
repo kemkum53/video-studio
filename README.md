@@ -19,6 +19,7 @@ source and render the next version. Everything runs on your machine.
 - Upload images, sound and video into the project
 - Cost of every agent turn and the total per project
 - Every agent message can be undone: the project's sources are copied before each turn
+- Usable from Claude Code, Claude Desktop or any MCP client: create, change, render and show videos
 - English and Turkish interface
 
 ## Requirements
@@ -94,6 +95,50 @@ base URL and token. Each provider has its own model. Secrets stay in `data/setti
 interface only sees their last characters. Auth variables from the environment are not passed to
 the agent, only the active provider is used. On first start a provider is created from
 `ANTHROPIC_API_KEY`, or from `ANTHROPIC_BASE_URL` with `ANTHROPIC_AUTH_TOKEN`, when set.
+
+## Use from other apps (MCP)
+
+The studio is also an MCP server, so Claude in another app can make and change videos with it:
+for example Claude Code working in your product's repository can create a project, add the
+logo from that repository, render, look at the frames and open the result for you in the
+studio. The studio must be running; both commands are in Settings, ready to copy.
+
+Claude Code:
+
+```
+claude mcp add --transport http video-studio http://127.0.0.1:8420/mcp
+```
+
+Claude Desktop, in `claude_desktop_config.json` (a small bridge in this repository, since
+Desktop starts local servers over stdio):
+
+```json
+{
+  "mcpServers": {
+    "video-studio": {
+      "command": "node",
+      "args": ["<path to video-studio>/server/mcp-stdio.mjs", "http://127.0.0.1:8420/mcp"]
+    }
+  }
+}
+```
+
+| Tool | Does |
+|---|---|
+| `list_projects`, `project_info` | projects; folder, format, renders, marks and the engine guide of one |
+| `create_project`, `create_sample_project`, `import_project` | a new project from a starter, the sample, or an existing folder |
+| `list_files`, `read_file`, `write_file`, `edit_file` | the project's source; writes keep a source copy first |
+| `add_asset` | copies an image, sound, video or font into the project |
+| `render`, `jobs` | renders a version and waits, with progress; the queue |
+| `look` | frames of a render as images |
+| `edits`, `mark_edits_done` | the review marks placed in the studio |
+| `export` | platform export, only when asked |
+| `show` | moves an open studio tab to a project, version and moment; opens the browser when no tab is open |
+
+Clients on the same computer can also edit the folder `project_info` names with their own file
+tools. Requests from web pages of other sites are refused. In Docker the browser cannot be
+opened from inside the container: `show` then returns the address, and `STUDIO_PUBLIC_URL`
+sets it when the published port differs.
 
 ## Exports
 

@@ -21,8 +21,7 @@ export function Player({ render, compare, controller, onContext, onFirstRender }
     controller.attach(v);
     if (v) {
       // Keep the playhead where it was when switching versions.
-      const keep = controller.frame;
-      const onLoaded = () => controller.seekFrame(keep);
+      const onLoaded = () => controller.seekFrame(controller.resumeFrame);
       v.addEventListener("loadedmetadata", onLoaded, { once: true });
       return () => v.removeEventListener("loadedmetadata", onLoaded);
     }
