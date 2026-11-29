@@ -401,7 +401,12 @@ test("a style is added from a folder, picked, and a project made from it", async
   const dialog = page.getByRole("dialog", { name: "New project" });
   await dialog.getByRole("button", { name: "Add style" }).click();
   const add = page.getByRole("dialog", { name: "Add style" });
-  await add.getByLabel("Folder or GitHub address").fill(path.join(RUN, "outside", "import-me"));
+  await add.getByRole("radio", { name: "GitHub" }).click();
+  await expect(add.getByLabel("GitHub address")).toBeVisible();
+  await add.getByRole("radio", { name: "From this computer" }).click();
+  // The folder goes through the browser's own folder dialog; renders in out/ stay behind.
+  await add.getByTestId("style-folder").setInputFiles(path.join(RUN, "outside", "import-me"));
+  await expect(add).toContainText("import-me · 1 file");
   await add.getByRole("button", { name: "Add style" }).click();
   await expect(add).toBeHidden();
   const card = dialog.getByRole("option", { name: "import-me" });
@@ -430,6 +435,21 @@ test("styles filter by orientation and search", async ({ page }) => {
   await dialog.getByTestId("style-opus-ugc-product-reel").click();
   await expect(dialog.getByRole("radio", { name: "Style's size · 1080x1920" })).toBeChecked();
   await expect(dialog.getByText("Engine")).toHaveCount(0);
+});
+
+test("resting on a card shows a large preview", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New project" }).click();
+  const card = page.getByTestId("style-opus-vertical-app-update");
+  await card.hover();
+  const peek = page.locator(".peek");
+  await expect(peek).toBeVisible();
+  await expect(peek.locator("img")).toHaveAttribute("src", /poster\.jpg$/);
+  await expect(peek).toContainText("Vertical app update");
+  const box = (await peek.boundingBox())!;
+  expect(box.height).toBeGreaterThan(400); // portrait style, shown tall
+  await page.mouse.move(5, 5);
+  await expect(peek).toHaveCount(0);
 });
 
 test("Esc closes only the dialog on top", async ({ page }) => {

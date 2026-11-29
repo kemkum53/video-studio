@@ -76,6 +76,14 @@ export const api = {
     }),
   styles: () => request<StyleInfo[]>("/api/styles"),
   importStyles: (input: { path?: string; url?: string }) => request<{ styles: StyleInfo[] }>("/api/styles", json("POST", input)),
+  startStyleUpload: () => request<{ token: string }>("/api/styles/uploads", json("POST")),
+  uploadStyleFile: (token: string, rel: string, file: File) =>
+    request<{ ok: true }>(`/api/styles/uploads/${token}?path=${encodeURIComponent(rel)}`, {
+      method: "PUT",
+      headers: { "content-type": "application/octet-stream" },
+      body: file,
+    }),
+  finishStyleUpload: (token: string) => request<{ styles: StyleInfo[] }>(`/api/styles/uploads/${token}/import`, json("POST")),
   deleteStyle: (id: string) => request<{ ok: true }>(`/api/styles/${encodeURIComponent(id)}`, json("DELETE")),
   saveAsStyle: (projectId: string, title: string) =>
     request<{ style: StyleInfo }>(`/api/projects/${encodeURIComponent(projectId)}/style`, json("POST", { title })),

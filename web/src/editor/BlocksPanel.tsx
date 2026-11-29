@@ -7,6 +7,7 @@ import { timecode } from "../format";
 import { t } from "../i18n";
 import { useFrame } from "../playhead";
 import type { PlayerController } from "./controller";
+import { useHoverPeek } from "../ui/HoverPeek";
 
 let loaded: Promise<CatalogBlock[]> | null = null;
 const loadCatalog = () => (loaded ??= api.catalog().catch((e) => ((loaded = null), Promise.reject(e))));
@@ -123,7 +124,9 @@ export function BlocksPanel({ projectId, controller, fps, onAdded }: Props) {
 }
 
 function BlockCard({ b, on, onPick }: { b: CatalogBlock; on: boolean; onPick: () => void }) {
-  const [hover, setHover] = useState(false);
+  const size = b.width && b.height ? `${b.width}x${b.height}` : "";
+  const meta = [size, b.duration ? `${b.duration} s` : "", b.description].filter(Boolean).join(" · ");
+  const { handlers, peek } = useHoverPeek({ title: b.title, meta, poster: b.poster, video: b.video, width: b.width, height: b.height });
   return (
     <div
       className={`block-card${on ? " on" : ""}`}
@@ -131,7 +134,6 @@ function BlockCard({ b, on, onPick }: { b: CatalogBlock; on: boolean; onPick: ()
       aria-selected={on}
       aria-label={b.title}
       tabIndex={0}
-      title={b.description}
       data-testid={`block-${b.name}`}
       onClick={onPick}
       onKeyDown={(e) => {
@@ -140,14 +142,13 @@ function BlockCard({ b, on, onPick }: { b: CatalogBlock; on: boolean; onPick: ()
           onPick();
         }
       }}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
+      {...handlers}
     >
       <div className="block-media">
         {b.poster ? <img src={b.poster} alt="" loading="lazy" /> : <span className="style-noimg">{b.title}</span>}
-        {hover && b.video && <video src={b.video} autoPlay muted loop playsInline />}
       </div>
       <div className="style-title">{b.title}</div>
+      {peek}
     </div>
   );
 }

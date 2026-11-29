@@ -395,7 +395,6 @@ export const tr: Record<MessageKey, string> = {
   "styles.none": "Eşleşen stil yok",
   "styles.delete": "Stili sil",
   "styles.deleteText": "{name} stillerinden silinir. Ondan yapılan projeler kalır.",
-  "styles.source": "Klasör ya da GitHub adresi",
   "styles.adding": "Ekleniyor",
   "styles.error.no_projects": "Orada HyperFrames ya da Remotion projesi yok.",
   "styles.error.not_found": "Bulunamadı.",
@@ -415,4 +414,10 @@ export const tr: Record<MessageKey, string> = {
   "styles.footage": "Kendi videon",
   "create.video": "Videon",
   "create.uploading": "Video yükleniyor",
+  "styles.fromComputer": "Bilgisayardan",
+  "styles.folder": "Klasör",
+  "styles.pickFolder": "Klasör seç",
+  "styles.files": "{n} dosya",
+  "styles.githubUrl": "GitHub adresi",
+  "styles.uploading": "Gönderiliyor {done}/{total}",
 };

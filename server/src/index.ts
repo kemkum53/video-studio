@@ -33,7 +33,18 @@ import { deleteProvider, InvalidSettings, setActiveProvider, settingsView, upser
 import type { ProviderInput, VersionInfo } from "../../shared/contract.js";
 import { listSnapshots, restoreSnapshot, SnapshotNotFound, takeSnapshot } from "./snapshots.js";
 import { handleMcp } from "./mcp.js";
-import { deleteStyle, fillFootage, importStyles, listStyles, posterFile, saveProjectAsStyle, StyleError } from "./styles.js";
+import {
+  deleteStyle,
+  fillFootage,
+  finishUpload,
+  importStyles,
+  listStyles,
+  posterFile,
+  saveProjectAsStyle,
+  startUpload,
+  StyleError,
+  uploadTarget,
+} from "./styles.js";
 import { addBlock, BlockError, catalog, placementNote } from "./catalog.js";
 import { addViewer, inContainer } from "./show.js";
 
@@ -129,6 +140,23 @@ app.post<{ Body: { path?: unknown; url?: unknown; title?: unknown } }>("/api/sty
   const styles = await importStyles({ path: str(b.path), url: str(b.url), title: str(b.title) });
   return reply.code(201).send({ styles });
 });
+
+// A folder chosen in the browser: open an upload, send each file, then import it.
+app.post("/api/styles/uploads", async (_req, reply) => reply.code(201).send({ token: await startUpload() }));
+
+app.put<{ Params: { token: string }; Querystring: { path?: string } }>(
+  "/api/styles/uploads/:token",
+  { bodyLimit: 500 * 1024 * 1024 },
+  async (req, reply) => {
+    const out = await uploadTarget(req.params.token, String(req.query.path ?? ""));
+    await pipeline(req.body as NodeJS.ReadableStream, createWriteStream(out));
+    return reply.code(201).send({ ok: true });
+  },
+);
+
+app.post<{ Params: { token: string } }>("/api/styles/uploads/:token/import", async (req, reply) =>
+  reply.code(201).send({ styles: await finishUpload(req.params.token) }),
+);
 
 app.delete<{ Params: { id: string } }>("/api/styles/:id", async (req) => {
   await deleteStyle(req.params.id);

@@ -394,7 +394,6 @@ export const en = {
   "styles.none": "No style matches",
   "styles.delete": "Delete style",
   "styles.deleteText": "{name} is deleted from your styles. Projects made from it stay.",
-  "styles.source": "Folder or GitHub address",
   "styles.adding": "Adding",
   "styles.error.no_projects": "No HyperFrames or Remotion project there.",
   "styles.error.not_found": "Not found.",
@@ -414,6 +413,12 @@ export const en = {
   "styles.footage": "Your video",
   "create.video": "Your video",
   "create.uploading": "Uploading the video",
+  "styles.fromComputer": "From this computer",
+  "styles.folder": "Folder",
+  "styles.pickFolder": "Choose folder",
+  "styles.files": "{n} {n|file|files}",
+  "styles.githubUrl": "GitHub address",
+  "styles.uploading": "Sending {done}/{total}",
 } as const;
 
 export type MessageKey = keyof typeof en;

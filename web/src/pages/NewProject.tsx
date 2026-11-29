@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { NewEngine, NewFormat, StyleInfo } from "../../../shared/contract";
 import { api, ApiError } from "../api";
 import { t, type MessageKey } from "../i18n";
 import { ContextMenu, type MenuState } from "../ui/ContextMenu";
 import { Modal } from "../ui/Modal";
 import { Segmented } from "../ui/Segmented";
+import { useHoverPeek } from "../ui/HoverPeek";
 
 type Orientation = "all" | NewFormat;
 type StyleFormat = "style" | NewFormat;
@@ -230,12 +231,12 @@ const pickKeys = (fn: () => void) => (e: React.KeyboardEvent) => {
 };
 
 function StyleCard({ s, on, onPick, onDelete }: { s: StyleInfo; on: boolean; onPick: () => void; onDelete: () => void }) {
-  const [hover, setHover] = useState(false);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const mine = s.origin === "user";
   const meta = [s.width && s.height ? `${s.width}x${s.height}` : null, s.duration ? seconds(s.duration) : null, s.engine === "remotion" ? "Remotion" : null]
     .filter(Boolean)
     .join(" · ");
+  const { handlers, peek } = useHoverPeek({ title: s.title, meta: s.description || meta, poster: s.poster, video: s.preview, width: s.width, height: s.height });
   return (
     <div
       className={`style-card${on ? " on" : ""}`}
@@ -243,12 +244,10 @@ function StyleCard({ s, on, onPick, onDelete }: { s: StyleInfo; on: boolean; onP
       aria-selected={on}
       aria-label={s.title}
       tabIndex={0}
-      title={s.description || s.title}
       data-testid={`style-${s.id}`}
       onClick={onPick}
       onKeyDown={pickKeys(onPick)}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
+      {...handlers}
       onContextMenu={(e) => {
         if (!mine) return;
         e.preventDefault();
@@ -257,7 +256,6 @@ function StyleCard({ s, on, onPick, onDelete }: { s: StyleInfo; on: boolean; onP
     >
       <div className="style-media">
         {s.poster ? <img src={s.poster} alt="" loading="lazy" /> : <span className="style-noimg">{s.title}</span>}
-        {hover && s.preview && <video src={s.preview} autoPlay muted loop playsInline />}
         {(mine || s.footage) && (
           <span className="style-badges">
             {mine && <span className="badge static">{t("styles.mine")}</span>}
@@ -268,6 +266,7 @@ function StyleCard({ s, on, onPick, onDelete }: { s: StyleInfo; on: boolean; onP
       <div className="style-title">{s.title}</div>
       <div className="style-meta">{meta}</div>
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
+      {!menu && peek}
     </div>
   );
 }
@@ -279,48 +278,127 @@ const STYLE_ERRORS: Record<string, MessageKey> = {
   download_failed: "styles.error.download_failed",
 };
 
-// A folder on this computer or a github.com address (a repository or a folder in it).
+type AddSource = "computer" | "github";
+
+// Folders that never belong to a style; the server drops them too.
+const SKIP_PARTS = new Set(["node_modules", ".git", ".hyperframes", "renders", "exports", "out", ".DS_Store"]);
+const UPLOAD_PARALLEL = 4;
+
+// A folder from this computer (sent through the browser, so it also works with the studio in
+// Docker) or a github.com address: a repository or a folder in it.
 export function AddStyleModal({ onClose, onDone }: { onClose: () => void; onDone: (added: StyleInfo[]) => void }) {
-  const [source, setSource] = useState("");
+  const [source, setSource] = useState<AddSource>("computer");
+  const [url, setUrl] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // Not in React's attribute types; lets the file dialog pick a whole folder.
+    picker.current?.setAttribute("webkitdirectory", "");
+  }, [source]);
+
+  const folderName = files[0]?.webkitRelativePath.split("/")[0] ?? "";
+  const ready = source === "github" ? url.trim() !== "" : files.length > 0;
+
+  const choose = (list: FileList | null) => {
+    const kept = Array.from(list ?? []).filter((f) => !f.webkitRelativePath.split("/").some((p) => SKIP_PARTS.has(p)));
+    setFiles(kept);
+    setError(null);
+  };
+
+  const upload = async (): Promise<StyleInfo[]> => {
+    const { token } = await api.startStyleUpload();
+    const queue = [...files];
+    let done = 0;
+    setProgress({ done, total: files.length });
+    const worker = async () => {
+      for (let f = queue.shift(); f; f = queue.shift()) {
+        await api.uploadStyleFile(token, f.webkitRelativePath, f);
+        setProgress({ done: ++done, total: files.length });
+      }
+    };
+    await Promise.all(Array.from({ length: UPLOAD_PARALLEL }, worker));
+    return (await api.finishStyleUpload(token)).styles;
+  };
+
   const submit = async () => {
     setBusy(true);
     setError(null);
-    const v = source.trim();
     try {
-      const res = await api.importStyles(/^https?:\/\//i.test(v) ? { url: v } : { path: v });
-      onDone(res.styles);
+      onDone(source === "github" ? (await api.importStyles({ url: url.trim() })).styles : await upload());
     } catch (e) {
       const key = e instanceof ApiError ? STYLE_ERRORS[e.code] : undefined;
       setError(key ? t(key) : (e as Error).message);
       setBusy(false);
+      setProgress(null);
     }
   };
+
   return (
-    <Modal title={t("styles.add")} dirty={source.trim() !== "" && !busy} onClose={() => !busy && onClose()}>
+    <Modal title={t("styles.add")} dirty={ready && !busy} onClose={() => !busy && onClose()}>
       <form
         className="form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (source.trim()) void submit();
+          if (ready) void submit();
         }}
       >
-        <label className="field">
-          <span>{t("styles.source")}</span>
-          <input
-            autoFocus
-            value={source}
-            disabled={busy}
-            onChange={(e) => setSource(e.target.value)}
-            placeholder="https://github.com/owner/repo/tree/main/templates"
-            spellCheck={false}
-          />
-        </label>
+        <Segmented<AddSource>
+          label={t("styles.add")}
+          value={source}
+          disabled={busy}
+          onChange={(v) => {
+            setSource(v);
+            setError(null);
+          }}
+          options={[
+            { value: "computer", label: t("styles.fromComputer") },
+            { value: "github", label: "GitHub" },
+          ]}
+        />
+        {source === "computer" ? (
+          <div className="field">
+            <span>{t("styles.folder")}</span>
+            <div className="row-gap">
+              <button type="button" className="btn" disabled={busy} onClick={() => picker.current?.click()}>
+                {t("styles.pickFolder")}
+              </button>
+              {files.length > 0 && (
+                <span className="small">
+                  {folderName} <span className="muted">· {t("styles.files", { n: files.length })}</span>
+                </span>
+              )}
+            </div>
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              hidden
+              aria-label={t("styles.folder")}
+              data-testid="style-folder"
+              onChange={(e) => choose(e.target.files)}
+            />
+          </div>
+        ) : (
+          <label className="field">
+            <span>{t("styles.githubUrl")}</span>
+            <input
+              autoFocus
+              value={url}
+              disabled={busy}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://github.com/owner/repo/tree/main/templates"
+              spellCheck={false}
+            />
+          </label>
+        )}
         {error && <div className="error-box">{error}</div>}
         <div className="form-actions">
+          {progress && <span className="muted small">{t("styles.uploading", { done: progress.done, total: progress.total })}</span>}
           <div className="spacer" />
-          <button type="submit" className="btn primary" disabled={busy || !source.trim()}>
+          <button type="submit" className="btn primary" disabled={busy || !ready}>
             {busy ? t("styles.adding") : t("styles.add")}
           </button>
         </div>

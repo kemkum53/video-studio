@@ -2,13 +2,14 @@
 //   bundled: templates/styles/<id> (scripts/vendor-styles.mjs), read-only
 //   user:    data/styles/<id>, added from a folder, a GitHub address or a project
 // A style folder holds the project files, style.json and, when there is one, poster.jpg.
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { StyleInfo } from "../../shared/contract.js";
 import { DATA_DIR, FFMPEG, HYPERFRAMES_VERSION, TEMPLATES_DIR } from "./config.js";
 import { detectEngine } from "./engines/index.js";
-import { isDir, isFile } from "./fsutil.js";
+import { isDir, isFile, isInside } from "./fsutil.js";
 import { frame, probe } from "./media.js";
 import { run } from "./proc.js";
 import { findRender, requireEntry } from "./projects.js";
@@ -412,6 +413,61 @@ async function downloadGitHub(url: string): Promise<{ root: string; repoRoot: st
   } catch (err) {
     await cleanup();
     throw err;
+  }
+}
+
+// ---------- folders sent from the browser ----------
+// The browser sends the files of a chosen folder one by one into a staging folder, then asks
+// for the import. Staging folders left behind (a closed tab) go after an hour.
+
+const UPLOADS_DIR = path.join(os.tmpdir(), "video-studio-uploads");
+const UPLOAD_TTL_MS = 60 * 60 * 1000;
+const MAX_UPLOAD_FILES = 3000;
+const uploads = new Map<string, { dir: string; files: number; at: number }>();
+
+async function dropStale(): Promise<void> {
+  for (const [token, u] of uploads) {
+    if (Date.now() - u.at > UPLOAD_TTL_MS) {
+      uploads.delete(token);
+      await fs.rm(u.dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+}
+
+export async function startUpload(): Promise<string> {
+  await dropStale();
+  const token = randomUUID();
+  const dir = path.join(UPLOADS_DIR, token);
+  await fs.mkdir(dir, { recursive: true });
+  uploads.set(token, { dir, files: 0, at: Date.now() });
+  return token;
+}
+
+// Where one file of an upload goes; relative paths only, never outside the staging folder.
+export async function uploadTarget(token: string, rel: string): Promise<string> {
+  const u = uploads.get(token);
+  if (!u) throw new StyleError("unknown upload", "not_found");
+  const parts = rel.split(/[\\/]/).filter(Boolean);
+  if (!parts.length || parts.some((p) => p === ".." || p === "." || NEVER.has(p))) throw new StyleError(`unusable path: ${rel}`, "invalid");
+  if (++u.files > MAX_UPLOAD_FILES) throw new StyleError(`more than ${MAX_UPLOAD_FILES} files`, "invalid");
+  u.at = Date.now();
+  const out = path.join(u.dir, ...parts);
+  if (!isInside(u.dir, out)) throw new StyleError(`unusable path: ${rel}`, "invalid");
+  await fs.mkdir(path.dirname(out), { recursive: true });
+  return out;
+}
+
+export async function finishUpload(token: string): Promise<StyleInfo[]> {
+  const u = uploads.get(token);
+  if (!u) throw new StyleError("unknown upload", "not_found");
+  uploads.delete(token);
+  try {
+    // The browser sends paths below the chosen folder's own name: import that folder.
+    const top = (await fs.readdir(u.dir, { withFileTypes: true })).filter((d) => d.isDirectory());
+    const root = top.length === 1 ? path.join(u.dir, top[0].name) : u.dir;
+    return await addAll(root, { name: path.basename(root), url: null, license: null });
+  } finally {
+    await fs.rm(u.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined);
   }
 }
 
