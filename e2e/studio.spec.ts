@@ -374,6 +374,10 @@ test("Claude connects over MCP, changes a project and shows it in the open tab",
 
   const look = await call("look", { project: "demo", seconds: [6] });
   expect(look.content.filter((c) => c.type === "image").map((c) => c.mimeType)).toEqual(["image/jpeg"]);
+  // Past the end: the last frame, not an error.
+  const end = await call("look", { project: "demo", seconds: [99] });
+  expect(end.isError).toBeFalsy();
+  expect(textOf(end)).toContain("frame 359 (11.97 s)");
 
   // The studio tab on the projects page follows "show" to the version and the moment.
   const shown = textOf(await call("show", { project: "demo", render: "v1", seconds: 6 }));

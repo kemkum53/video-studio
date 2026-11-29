@@ -95,3 +95,15 @@ test("the block catalog is searched by words, tag and orientation", async () => 
   assert.match(note, /Start it at 7\.00 s and keep its 6 s/);
   assert.match(note, /made for 1920x1080; this video is 1080x1920/);
 });
+
+test("a draft made after a version counts as the newer render", async () => {
+  const { hyperframes } = await import("../src/engines/hyperframes.ts");
+  const dir = path.join(root, "projects", "order");
+  await fs.mkdir(path.join(dir, "renders", "versions"), { recursive: true });
+  await fs.mkdir(path.join(dir, "renders", "drafts"), { recursive: true });
+  for (const f of ["versions/v3-21s.mp4", "versions/v1-10s.mp4", "drafts/v4-draft.mp4", "drafts/v2-draft.mp4", "drafts/scratch.mp4"]) {
+    await fs.writeFile(path.join(dir, "renders", ...f.split("/")), "");
+  }
+  const list = (await hyperframes.listRenders(dir)).sort((a, b) => b.order - a.order);
+  assert.deepEqual(list.map((r) => r.id), ["draft-v4-draft", "v3", "draft-v2-draft", "v1", "draft-scratch"]);
+});

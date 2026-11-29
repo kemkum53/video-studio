@@ -59,13 +59,15 @@ async function listDrafts(projectDir: string): Promise<RenderFile[]> {
     if (!name.toLowerCase().endsWith(".mp4")) continue;
     const abs = path.join(dir, name);
     const st = await fs.stat(abs);
+    // "v4-draft" is made after v3 and before v4; drafts without a number go last.
+    const n = /^v(\d+)/i.exec(name)?.[1];
     out.push({
       id: `draft-${name.replace(/\.mp4$/i, "")}`,
       label: name.replace(/\.mp4$/i, ""),
       kind: "draft",
       absPath: abs,
       createdAt: st.mtime,
-      order: -1,
+      order: n ? Number(n) * 100 - 1 : -1,
     });
   }
   return out;

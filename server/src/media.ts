@@ -121,19 +121,24 @@ export async function frame(file: string, t: number, width: number): Promise<str
   const safeT = Math.max(0, t);
   const target = await cachePath("frames", await fileKey(file, `${safeT.toFixed(3)}|${width}`), "jpg");
   if (await exists(target)) return target;
-  const res = await run(FFMPEG, [
-    "-v", "error",
-    "-ss", safeT.toFixed(3),
-    "-i", file,
-    "-frames:v", "1",
-    "-vf", `scale=${width}:-2`,
-    "-q:v", "4",
-    "-y", target,
-  ]);
-  if (res.code !== 0 || !(await exists(target))) {
-    throw new Error(`frame extraction failed for ${file} at ${safeT}s: ${res.stderr.trim()}`);
+  // Past the start of the last frame ffmpeg finds nothing to write; step back a little.
+  let stderr = "";
+  for (const back of [0, 0.05, 0.25]) {
+    const at = Math.max(0, safeT - back);
+    const res = await run(FFMPEG, [
+      "-v", "error",
+      "-ss", at.toFixed(3),
+      "-i", file,
+      "-frames:v", "1",
+      "-vf", `scale=${width}:-2`,
+      "-q:v", "4",
+      "-y", target,
+    ]);
+    if (res.code === 0 && (await exists(target))) return target;
+    stderr = res.stderr.trim();
+    if (at === 0) break;
   }
-  return target;
+  throw new Error(`frame extraction failed for ${file} at ${safeT}s: ${stderr}`);
 }
 
 // ---------- waveform peaks ----------
