@@ -1,8 +1,40 @@
-# Video Studio
+<p align="center">
+  <img src="web/public/favicon.svg" width="76" alt="" />
+</p>
 
-A local review and editing studio for videos made with code. Open a HyperFrames or Remotion
-project, watch its renders frame by frame, mark what should change, and let Claude change the
-source and render the next version. Everything runs on your machine.
+<h1 align="center">Video Studio</h1>
+
+<p align="center">
+  A local editor for videos made with code (HyperFrames and Remotion).<br />
+  You mark what should change; Claude changes the source, renders and checks the result.
+</p>
+
+<p align="center">
+  <a href="https://github.com/kemkum53/video-studio/actions/workflows/ci.yml"><img src="https://github.com/kemkum53/video-studio/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" />
+  <img src="https://img.shields.io/badge/node-%E2%89%A522.12-3c873a" alt="Node 22.12 or newer" />
+  <img src="https://img.shields.io/badge/MCP-server-7aa2ff" alt="MCP server" />
+</p>
+
+<p align="center">
+  <a href="docs/media/video-studio.mp4"><img src="docs/media/demo.gif" width="400" alt="Marks on the timeline, Claude's report, and the two versions side by side" /></a><br />
+  <a href="docs/media/video-studio.mp4"><b>Watch the full video with sound (51 s)</b></a><br />
+  <sub>Claude made this video in Video Studio, through its MCP server.</sub>
+</p>
+
+## How it works
+
+1. **Mark** what should change while you watch a render: a range, a marker, a cut, a trim or a note.
+2. **Send** the marks to Claude. Each one goes with the frame it points at.
+3. **Claude** changes the source, renders a new version, looks at its frames and reports which
+   marks it carried out.
+4. **Compare** the two versions side by side and keep going.
+
+![The editor: numbered marks on the timeline, the edit list, and Claude's report in the side panel](docs/media/editor.jpg)
+
+<p align="center"><img src="docs/media/compare.jpg" width="700" alt="Two versions side by side: the title turned yellow, as mark #1 asked" /></p>
+
+## Features
 
 - Frame-accurate player with timecode, scene jumps and loop, keyboard control
 - Timeline with scenes, filmstrip, voice-over lines with their text, sound effects and waveforms
@@ -78,6 +110,8 @@ while it replaces the demo brand, copy, screens and images with yours. The proje
   are built around your own video: pick one, choose the video in the dialog, and it takes the
   demo's place
 
+![The new project dialog with the bundled styles](docs/media/styles.jpg)
+
 "Add style" takes a folder on this computer or a github.com address, of a repository or a
 folder in it. A folder holding several HyperFrames or Remotion projects adds each one. A
 project of yours becomes a style with "Save as style" in its `⋯` menu. Your styles are kept in
@@ -92,6 +126,8 @@ The Scenes tab of a HyperFrames project lists the 210 ready-made blocks of the H
 catalog (logo outros, lower thirds, charts, transitions, backgrounds, UI mockups), with
 previews. "Add at" installs one and puts a note mark at the playhead asking Claude to place
 it; most blocks are made for 1920x1080, so Claude fits them to the video.
+
+![The Scenes tab with a large preview of a chart block](docs/media/scenes.jpg)
 
 A project is deleted from its card menu (right click or the `⋯` button) or from the `⋯` next
 to its name in the editor. A project inside `projects/` is deleted with its folder; a linked
