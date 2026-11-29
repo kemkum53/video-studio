@@ -1,0 +1,19 @@
+{
+  "id": "hf-product-promo",
+  "title": "Product Promo",
+  "description": "Multi-scene product showcase with SVG assets",
+  "kind": "HyperFrames example",
+  "engine": "hyperframes",
+  "width": 1920,
+  "height": 1080,
+  "duration": 20,
+  "scenes": [],
+  "variables": [],
+  "preview": null,
+  "source": {
+    "name": "HyperFrames",
+    "url": "https://github.com/heygen-com/hyperframes/tree/da8c087c2e9a1455a067262f6086d419ddab58f9/registry/examples/product-promo",
+    "license": "Apache-2.0"
+  },
+  "footage": false
+}

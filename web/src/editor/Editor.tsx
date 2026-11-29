@@ -14,6 +14,8 @@ import { SettingsModal } from "../ui/SettingsModal";
 import { ShortcutsModal } from "../ui/ShortcutsModal";
 import { DeleteProjectModal, ProjectMenuButton } from "../ui/ProjectDelete";
 import { VersionsPanel } from "./Versions";
+import { BlocksPanel } from "./BlocksPanel";
+import { SaveStyleModal } from "../ui/SaveStyleModal";
 import { ExportDialog } from "./ExportDialog";
 import { Player } from "./Player";
 import { clampZoom, sceneName, Timeline, ZOOM_STEP, ZOOM_STEP_FINE, type TimelineHandle } from "./Timeline";
@@ -45,8 +47,8 @@ export function Editor({ projectId, focus = null }: { projectId: string; focus?:
   const [edits, setEdits] = useState<EditItem[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [inOut, setInOut] = useState<InOut>({ in: null, out: null });
-  const [leftTab, setLeftTab] = useState<"assets" | "edits" | "versions">("assets");
-  const [dialog, setDialog] = useState<"settings" | "shortcuts" | "export" | "delete" | null>(null);
+  const [leftTab, setLeftTab] = useState<"assets" | "edits" | "versions" | "blocks">("assets");
+  const [dialog, setDialog] = useState<"settings" | "shortcuts" | "export" | "delete" | "saveStyle" | null>(null);
   const [versionsKey, setVersionsKey] = useState(0);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [focusEditId, setFocusEditId] = useState<string | null>(null);
@@ -272,6 +274,7 @@ export function Editor({ projectId, focus = null }: { projectId: string; focus?:
     (start: number, end: number, note: string) => {
       const e = { ...makeEdit("note", nextRef.current++, start, end, renderId), note };
       updateEdits((list) => [...list, e]);
+      return e.ref;
     },
     [renderId, updateEdits],
   );
@@ -728,7 +731,7 @@ export function Editor({ projectId, focus = null }: { projectId: string; focus?:
         </button>
         <div className="title">{detail.project.name}</div>
         <span className="badge engine static">{detail.project.engineLabel}</span>
-        <ProjectMenuButton project={detail.project} onDelete={() => setDialog("delete")} />
+        <ProjectMenuButton project={detail.project} onDelete={() => setDialog("delete")} onSaveStyle={() => setDialog("saveStyle")} />
         {saveError && <span className="error-text small">{t("editor.saveFailed", { error: saveError })}</span>}
         <div className="spacer" />
         <RenderControl projectId={projectId} onOpenRender={(id) => reloadDetail(id)} />
@@ -788,6 +791,11 @@ export function Editor({ projectId, focus = null }: { projectId: string; focus?:
             <button className={leftTab === "versions" ? "on" : ""} onClick={() => setLeftTab("versions")}>
               {t("editor.versions")} {detail.renders.length > 0 && <span className="count muted-count">{detail.renders.length}</span>}
             </button>
+            {detail.project.engine === "hyperframes" && (
+              <button className={leftTab === "blocks" ? "on" : ""} onClick={() => setLeftTab("blocks")}>
+                {t("blocks.tab")}
+              </button>
+            )}
           </div>
           {leftTab === "assets" ? (
             <AssetsPanel
@@ -796,6 +804,17 @@ export function Editor({ projectId, focus = null }: { projectId: string; focus?:
               selection={selection}
               onSelect={setSelection}
               onUploaded={() => reloadDetail()}
+            />
+          ) : leftTab === "blocks" ? (
+            <BlocksPanel
+              projectId={projectId}
+              controller={controller}
+              fps={fps}
+              onAdded={(block, start, note) => {
+                const total = timeline?.duration ?? start + (block.duration ?? 2);
+                const end = Math.min(total, start + (block.duration ?? 2));
+                return addInstruction(start, Math.max(end, start + 1 / fps), note);
+              }}
             />
           ) : leftTab === "versions" ? (
             <VersionsPanel
@@ -886,6 +905,16 @@ export function Editor({ projectId, focus = null }: { projectId: string; focus?:
 
       {dialog === "settings" && <SettingsModal onClose={() => setDialog(null)} onShortcuts={() => setDialog("shortcuts")} />}
       {dialog === "shortcuts" && <ShortcutsModal onClose={() => setDialog(null)} />}
+      {dialog === "saveStyle" && (
+        <SaveStyleModal
+          project={detail.project}
+          onClose={() => setDialog(null)}
+          onSaved={(name) => {
+            setDialog(null);
+            showHint(t("project.styleSaved", { name }));
+          }}
+        />
+      )}
       {dialog === "delete" && (
         <DeleteProjectModal project={detail.project} onClose={() => setDialog(null)} onDeleted={() => navigate("#/")} />
       )}

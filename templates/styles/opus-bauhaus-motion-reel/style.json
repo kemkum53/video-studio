@@ -1,0 +1,39 @@
+{
+  "id": "opus-bauhaus-motion-reel",
+  "title": "Bauhaus motion reel",
+  "description": "One dot through six techniques: squash and stretch, type, Bauhaus tiles, a sphere of dashes, metaballs and data.",
+  "kind": "Showreel",
+  "engine": "hyperframes",
+  "width": 1920,
+  "height": 1080,
+  "duration": 15,
+  "scenes": [
+    "00 the dot: squash and stretch on a sagging ground line, onion-skin ghosts",
+    "01 type: letters rise, cut to cream, the dot drops onto the i, variable-font wave, dive into the dot",
+    "02 shape: bauhaus tile grid explodes in from a zoom, shuffles, flips to truchet, falls away",
+    "03 dimension: 1600 dashes burst into a sphere, torus, ripple field and spiral",
+    "04 fluid: shaded metaballs splash, merge, divide into two, four and a row",
+    "05 data: rolling counters, energy line, live capsule bars, glitch out",
+    "06 identity: wordmark, dot, italic role and decoded meta line"
+  ],
+  "variables": [
+    "name",
+    "role",
+    "word1",
+    "word2",
+    "meta",
+    "orange",
+    "blue",
+    "yellow",
+    "cream",
+    "night"
+  ],
+  "preview": "https://cdn.claudeimagine.com/uploads/opus-5-5-video/15-bauhaus-motion-reel.mp4",
+  "source": {
+    "name": "opus-5-5-video-templates",
+    "url": "https://github.com/lumian2015/opus-5-5-video-templates/tree/79bbf5b1940341cd5e29c4c1edfbbd807af639da/templates/15-bauhaus-motion-reel",
+    "license": "MIT",
+    "remadeFrom": "https://x.com/condzxyz/status/2103556754550469102"
+  },
+  "footage": false
+}

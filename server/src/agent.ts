@@ -32,7 +32,19 @@ import { cancelJob, listJobs } from "./render.js";
 import { onEditsChanged, setEditStatus } from "./edits.js";
 import { addRule, allowedRules, checkCommand, coveredByRules } from "./permissions.js";
 import { briefFrames, type BriefFrame } from "./briefFrames.js";
-import { DESCRIPTIONS, editsTool, exportTool, lookTool, markDoneTool, renderTool, SHAPES } from "./studioTools.js";
+import {
+  addBlockTool,
+  BLOCK_DESCRIPTIONS,
+  BLOCK_SHAPES,
+  DESCRIPTIONS,
+  editsTool,
+  exportTool,
+  findBlocksTool,
+  lookTool,
+  markDoneTool,
+  renderTool,
+  SHAPES,
+} from "./studioTools.js";
 
 type ContentBlockParam = Exclude<SDKUserMessage["message"]["content"], string>[number];
 
@@ -243,6 +255,8 @@ function studioTools(projectId: string) {
         (args) => markDoneTool(projectId, args),
       ),
       tool("export", DESCRIPTIONS.export, SHAPES.export, (args) => exportTool(projectId, args)),
+      tool("find_blocks", BLOCK_DESCRIPTIONS.findBlocks, BLOCK_SHAPES.findBlocks, (args) => findBlocksTool(args)),
+      tool("add_block", BLOCK_DESCRIPTIONS.addBlock, BLOCK_SHAPES.addBlock, (args) => addBlockTool(projectId, args)),
     ],
   });
 }
@@ -295,6 +309,9 @@ function systemAppend(entry: RegistryEntry, engineLabel: string, lang: ReplyLang
     `When an edit is carried out, record it with ${STUDIO_TOOL("mark_edits_done")} (its #number, one short note,`,
     "the render id). Marks named by number but not in the message can be read with " + `${STUDIO_TOOL("edits")}.`,
     `Export for a platform with ${STUDIO_TOOL("export")} only when the user asks for an export.`,
+    "When the folder has a STYLE.md, the project started from that style: read it and keep its look.",
+    `For HyperFrames, ready-made scenes and effects can be found with ${STUDIO_TOOL("find_blocks")} and installed`,
+    `with ${STUDIO_TOOL("add_block")}; a mark may ask for one by name.`,
     "Never overwrite or delete existing renders. Only change files inside the project folder.",
     "Change files with the Edit and Write tools; shell commands that write files wait for the user's approval.",
     `Reply to the user in ${LANG_NAME[lang]}, briefly: what you changed, what you rendered, and anything you could not do.`,
@@ -405,6 +422,10 @@ function toolDetail(root: string, name: string, input: Record<string, unknown>):
       return [input.preset, input.render].filter(Boolean).join(" · ");
     case STUDIO_TOOL("edits"):
       return String(input.status ?? "");
+    case STUDIO_TOOL("find_blocks"):
+      return [input.query, input.tag, input.type].filter(Boolean).join(" · ");
+    case STUDIO_TOOL("add_block"):
+      return String(input.name ?? "");
     default:
       return JSON.stringify(input).slice(0, 200);
   }

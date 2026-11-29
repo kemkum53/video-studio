@@ -1,0 +1,50 @@
+{
+  "id": "opus-self-planning-calendar",
+  "title": "Self-planning calendar launch",
+  "description": "A now-line grows a calendar, meetings pile up, a prompt replans the week in 3D, and tiles tessellate into the end card.",
+  "kind": "Launch film",
+  "engine": "hyperframes",
+  "width": 1920,
+  "height": 1080,
+  "duration": 33,
+  "scenes": [
+    "the frame is one red dot; it shrinks, draws the now-line, and a calendar grid grows out of it",
+    "meetings fly in and pile up; the hook headline blurs in, then everything collapses into the dot",
+    "dark lockup: two blocks and the now-dot assemble into the mark, wordmark and tagline slide out",
+    "the top block opens into the app window; the week fills with events and the clash badge counts them",
+    "camera pushes onto the prompt bar; the prompt is typed with live-highlighted chips; the send button floods the screen",
+    "the red collapses into a tilted now-line; the week reshuffles in 3D, protected blocks drop in, clashes count down to none",
+    "three split-screen close-ups: a meeting slides to a free slot, a morning block refuses an invite, an overrun pushes the afternoon down",
+    "the week becomes one tile among hundreds; the field tilts, blurs, and the dot lands as the period of the end line",
+    "the end line turns into blocks that fold into the mark; lockup with domain; everything shrinks back to the dot"
+  ],
+  "variables": [
+    "brand",
+    "tagline",
+    "domain",
+    "hook1",
+    "hook2",
+    "placeholder",
+    "prompt",
+    "clashes",
+    "result",
+    "resultSub",
+    "feat1",
+    "feat2",
+    "feat3",
+    "endA",
+    "endB",
+    "user",
+    "role",
+    "accent",
+    "ink"
+  ],
+  "preview": "https://cdn.claudeimagine.com/uploads/opus-5-5-video/13-self-planning-calendar.mp4",
+  "source": {
+    "name": "opus-5-5-video-templates",
+    "url": "https://github.com/lumian2015/opus-5-5-video-templates/tree/79bbf5b1940341cd5e29c4c1edfbbd807af639da/templates/13-self-planning-calendar",
+    "license": "MIT",
+    "remadeFrom": "https://x.com/lexnlin/status/2104148233106723099"
+  },
+  "footage": false
+}

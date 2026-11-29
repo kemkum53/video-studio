@@ -1,0 +1,34 @@
+{
+  "id": "opus-lowpoly-logo-reveal",
+  "title": "Low-poly logo reveal",
+  "description": "A wireframe draws itself, 65 facets fly in and land, a ring blooms, and the mark resolves into an app icon and wordmark.",
+  "kind": "Logo reveal",
+  "engine": "hyperframes",
+  "width": 1920,
+  "height": 1080,
+  "duration": 21,
+  "scenes": [
+    "wireframe of the mark draws itself from the bottom vertex, node by node",
+    "65 facets fly in with spin and motion trails and land from the bottom up",
+    "glow, bloom and an expanding double ring",
+    "the app tile grows behind the mark and the real logo resolves over the low-poly version",
+    "the icon moves into a lockup, the wordmark is typed with a caret, subtitle fades in"
+  ],
+  "variables": [
+    "wordmark",
+    "subtitle",
+    "caret",
+    "glow",
+    "wire",
+    "tile",
+    "bg"
+  ],
+  "preview": "https://cdn.claudeimagine.com/uploads/opus-5-5-video/19-lowpoly-logo-reveal.mp4",
+  "source": {
+    "name": "opus-5-5-video-templates",
+    "url": "https://github.com/lumian2015/opus-5-5-video-templates/tree/79bbf5b1940341cd5e29c4c1edfbbd807af639da/templates/19-lowpoly-logo-reveal",
+    "license": "MIT",
+    "remadeFrom": "https://x.com/tdinh_me/status/2103704250329301409"
+  },
+  "footage": false
+}

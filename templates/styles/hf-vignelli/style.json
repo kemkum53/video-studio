@@ -1,0 +1,19 @@
+{
+  "id": "hf-vignelli",
+  "title": "Vignelli",
+  "description": "Bold typography with red accents",
+  "kind": "HyperFrames example",
+  "engine": "hyperframes",
+  "width": 1080,
+  "height": 1920,
+  "duration": 10,
+  "scenes": [],
+  "variables": [],
+  "preview": null,
+  "source": {
+    "name": "HyperFrames",
+    "url": "https://github.com/heygen-com/hyperframes/tree/da8c087c2e9a1455a067262f6086d419ddab58f9/registry/examples/vignelli",
+    "license": "Apache-2.0"
+  },
+  "footage": true
+}

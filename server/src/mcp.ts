@@ -15,7 +15,12 @@ import { importProject, listEntries } from "./registry.js";
 import { listJobs } from "./render.js";
 import { projectUrl, show } from "./show.js";
 import { takeSnapshot } from "./snapshots.js";
+import { importStyles, listStyles, saveProjectAsStyle } from "./styles.js";
 import {
+  addBlockTool,
+  BLOCK_DESCRIPTIONS,
+  BLOCK_SHAPES,
+  findBlocksTool,
   DESCRIPTIONS,
   editsTool,
   exportTool,
@@ -29,12 +34,15 @@ import {
 } from "./studioTools.js";
 
 const INSTRUCTIONS = `Video Studio is a local editor for HyperFrames (HTML + GSAP) and Remotion (React) video projects.
-Typical work: create_project (or pick one from list_projects), read project_info and the project's CLAUDE.md,
+Typical work: pick a look with list_styles, create_project with that style (or pick one from list_projects),
+read project_info, the project's CLAUDE.md and, when there is one, STYLE.md,
 change the source with write_file / edit_file (or your own file tools on the folder project_info names),
 render, check the result with look, fix and render again, then show it to the user.
 Renders are made only with the render tool; never run render commands yourself and never overwrite renders.
 The user reviews renders in the studio and leaves numbered marks; read them with edits and record finished
-ones with mark_edits_done. Export for a platform only when the user asks.`;
+ones with mark_edits_done. Export for a platform only when the user asks.
+For HyperFrames, find_blocks and add_block give ready-made scenes and effects. A template the user brings
+(a folder or a GitHub address) becomes a style with import_style.`;
 
 const project = z.string().describe("project id from list_projects");
 
@@ -69,7 +77,7 @@ async function projectInfo(projectId: string): Promise<ToolResult> {
   const { items } = await readEdits(projectId);
   const open = items.filter((e) => e.status !== "done").length;
   const guides: string[] = [];
-  for (const f of ["CLAUDE.md", "AGENTS.md"]) if (await isFile(path.join(entry.path, f))) guides.push(f);
+  for (const f of ["CLAUDE.md", "AGENTS.md", "STYLE.md"]) if (await isFile(path.join(entry.path, f))) guides.push(f);
   const p = d.project;
   const lines = [
     `${p.name} (id ${p.id}), engine ${p.engineLabel}`,
@@ -132,15 +140,102 @@ export function buildServer(): McpServer {
     "create_project",
     {
       description:
-        "Create a new video project in the studio from a starter. Remotion: React components in src/. " +
-        "HyperFrames: one index.html with GSAP timelines. Returns the new project's id and folder.",
+        "Create a new video project in the studio, blank or from a style (list_styles). Remotion: React components " +
+        "in src/. HyperFrames: one index.html with GSAP timelines. A style brings its look and motion; adapt its demo " +
+        "copy, screens and images to the user's (STYLE.md in the project says what to change). Returns id and folder.",
       inputSchema: {
         name: z.string().min(1).max(80),
-        engine: z.enum(["hyperframes", "remotion"]),
-        format: z.enum(["portrait", "landscape", "square"]).optional().describe("portrait 1080x1920 (default), landscape 1920x1080, square 1080x1080"),
+        engine: z.enum(["hyperframes", "remotion"]).optional().describe("required without a style; a style sets it"),
+        style: z.string().optional().describe("style id from list_styles"),
+        video_path: z
+          .string()
+          .optional()
+          .describe("for a style built around footage: the user's video file on this computer; it is copied into the project"),
+        format: z
+          .enum(["portrait", "landscape", "square"])
+          .optional()
+          .describe("portrait 1080x1920 (default when blank), landscape 1920x1080, square 1080x1080; with a style, omit to keep its size"),
       },
     },
-    async (args) => created((await createProject(args)).id),
+    async (args) => {
+      if (!args.style && !args.engine) return text("Give an engine or a style.", true);
+      return created((await createProject({ ...args, video: args.video_path })).id);
+    },
+  );
+
+  reg(
+    "list_styles",
+    {
+      description:
+        "Looks to start a project from: the studio's bundled styles and the ones the user added. Each has a size, " +
+        "a length, its scenes and the copy and colour variables it exposes. Filter by orientation.",
+      inputSchema: {
+        orientation: z.enum(["portrait", "landscape", "square"]).optional(),
+        query: z.string().optional().describe("words to match in title, kind and description"),
+      },
+    },
+    async ({ orientation, query }) => {
+      const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+      const list = (await listStyles()).filter((st) => {
+        const o = !st.width || !st.height ? null : st.width > st.height ? "landscape" : st.width < st.height ? "portrait" : "square";
+        if (orientation && o !== orientation) return false;
+        const hay = `${st.title} ${st.kind} ${st.description}`.toLowerCase();
+        return words.every((w) => hay.includes(w));
+      });
+      if (!list.length) return text("No style matches.");
+      return text(
+        list
+          .map((st) => {
+            const size = st.width && st.height ? `${st.width}x${st.height}` : "size unknown";
+            const len = st.duration ? `, ${st.duration} s` : "";
+            const mine = (st.origin === "user" ? ", added by the user" : "") + (st.footage ? ", built around the user's video" : "");
+            return `${st.id}: ${st.title} (${st.engine}, ${size}${len}${mine}). ${st.kind ? `${st.kind}. ` : ""}${st.description}`;
+          })
+          .join("\n"),
+      );
+    },
+  );
+
+  reg(
+    "import_style",
+    {
+      description:
+        "Add a template the user brings as a style: a folder on this computer or a github.com address (a repository " +
+        "or a folder in it). A folder holding several HyperFrames or Remotion projects adds each one.",
+      inputSchema: {
+        path: z.string().optional(),
+        url: z.string().optional().describe("e.g. https://github.com/owner/repo/tree/main/templates"),
+        title: z.string().optional().describe("name for a single style"),
+      },
+    },
+    async (args) => {
+      const added = await importStyles(args);
+      return text(`Added ${added.length} style(s):\n${added.map((st) => `${st.id}: ${st.title} (${st.engine})`).join("\n")}`);
+    },
+  );
+
+  reg(
+    "save_as_style",
+    {
+      description: "Keep a project's source as a style, to start other projects from it.",
+      inputSchema: { project, title: z.string().max(80).optional() },
+    },
+    async ({ project: id, title }) => {
+      const st = await saveProjectAsStyle(id, title ?? "");
+      return text(`Saved as style ${st.id}: ${st.title}.`);
+    },
+  );
+
+  reg(
+    "find_blocks",
+    { description: BLOCK_DESCRIPTIONS.findBlocks, inputSchema: BLOCK_SHAPES.findBlocks },
+    async (args) => findBlocksTool(args),
+  );
+
+  reg(
+    "add_block",
+    { description: BLOCK_DESCRIPTIONS.addBlock, inputSchema: { project, ...BLOCK_SHAPES.addBlock } },
+    async ({ project: id, ...args }) => addBlockTool(id, args),
   );
 
   reg(

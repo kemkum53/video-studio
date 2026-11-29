@@ -59,8 +59,16 @@ export function DeleteProjectModal({
   );
 }
 
-// A "⋯" button that opens the project's menu; the menu only has the delete action for now.
-export function ProjectMenuButton({ project, onDelete }: { project: ProjectSummary; onDelete: () => void }) {
+// A "⋯" button that opens the project's menu.
+export function ProjectMenuButton({
+  project,
+  onDelete,
+  onSaveStyle,
+}: {
+  project: ProjectSummary;
+  onDelete: () => void;
+  onSaveStyle?: () => void;
+}) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   return (
     <>
@@ -73,7 +81,14 @@ export function ProjectMenuButton({ project, onDelete }: { project: ProjectSumma
           e.preventDefault();
           e.stopPropagation();
           const r = e.currentTarget.getBoundingClientRect();
-          setMenu({ x: r.left, y: r.bottom + 4, items: [{ label: deleteLabel(project), danger: true, onSelect: onDelete }] });
+          setMenu({
+            x: r.left,
+            y: r.bottom + 4,
+            items: [
+              ...(onSaveStyle ? [{ label: t("project.saveStyle"), onSelect: onSaveStyle }, { separator: true as const }] : []),
+              { label: deleteLabel(project), danger: true, onSelect: onDelete },
+            ],
+          });
         }}
       >
         ⋯

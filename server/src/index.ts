@@ -33,6 +33,8 @@ import { deleteProvider, InvalidSettings, setActiveProvider, settingsView, upser
 import type { ProviderInput, VersionInfo } from "../../shared/contract.js";
 import { listSnapshots, restoreSnapshot, SnapshotNotFound, takeSnapshot } from "./snapshots.js";
 import { handleMcp } from "./mcp.js";
+import { deleteStyle, fillFootage, importStyles, listStyles, posterFile, saveProjectAsStyle, StyleError } from "./styles.js";
+import { addBlock, BlockError, catalog, placementNote } from "./catalog.js";
 import { addViewer, inContainer } from "./show.js";
 
 const problems = preflight();
@@ -53,6 +55,13 @@ app.setErrorHandler((err, _req, reply) => {
   if (err instanceof ExportError) return reply.code(400).send({ error: "export", message: err.message });
   if (err instanceof CreateError) {
     return reply.code(err.code === "invalid" ? 400 : 502).send({ error: err.code, message: err.message });
+  }
+  if (err instanceof StyleError) {
+    const code = err.code === "not_found" ? 404 : err.code === "download_failed" ? 502 : 400;
+    return reply.code(code).send({ error: err.code, message: err.message });
+  }
+  if (err instanceof BlockError) {
+    return reply.code(err.code === "not_found" ? 404 : err.code === "add_failed" ? 502 : 400).send({ error: err.code, message: err.message });
   }
   if (err instanceof InvalidEdits) return reply.code(400).send({ error: "invalid_edits", message: err.message });
   if (err instanceof AgentBusy) return reply.code(409).send({ error: "agent_busy", message: err.message });
@@ -98,9 +107,58 @@ app.post<{ Body: { lang?: unknown } }>("/api/projects/sample", async (req, reply
   return reply.code(201).send({ created: true, project: await summary(entry) });
 });
 
-app.post<{ Body: { name?: unknown; engine?: unknown; format?: unknown } }>("/api/projects", async (req, reply) => {
+app.post<{ Body: { name?: unknown; engine?: unknown; format?: unknown; style?: unknown } }>("/api/projects", async (req, reply) => {
   const entry = await createProject(req.body ?? {});
   return reply.code(201).send({ created: true, project: await summary(entry) });
+});
+
+// ---------- styles ----------
+
+app.get("/api/styles", async () => listStyles());
+
+app.get<{ Params: { id: string } }>("/api/styles/:id/poster.jpg", async (req, reply) => {
+  const file = await posterFile(req.params.id);
+  if (!file) return reply.code(404).send({ error: "not_found", message: "no poster" });
+  return reply.header("cache-control", "max-age=300").sendFile(path.basename(file), path.dirname(file));
+});
+
+// From a folder on this computer or a GitHub address; a folder with several projects adds them all.
+app.post<{ Body: { path?: unknown; url?: unknown; title?: unknown } }>("/api/styles", async (req, reply) => {
+  const b = req.body ?? {};
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+  const styles = await importStyles({ path: str(b.path), url: str(b.url), title: str(b.title) });
+  return reply.code(201).send({ styles });
+});
+
+app.delete<{ Params: { id: string } }>("/api/styles/:id", async (req) => {
+  await deleteStyle(req.params.id);
+  return { ok: true };
+});
+
+app.post<{ Params: { id: string }; Body: { title?: unknown } }>("/api/projects/:id/style", async (req, reply) => {
+  const title = typeof req.body?.title === "string" ? req.body.title : "";
+  return reply.code(201).send({ style: await saveProjectAsStyle(req.params.id, title) });
+});
+
+// The user's video for a footage style, after it was uploaded into the project.
+app.post<{ Params: { id: string }; Body: { path?: unknown } }>("/api/projects/:id/footage", async (req) => {
+  const entry = await requireEntry(req.params.id);
+  const rel = typeof req.body?.path === "string" ? req.body.path : "";
+  return fillFootage(entry.path, rel);
+});
+
+// ---------- blocks ----------
+
+app.get("/api/catalog", async () => catalog());
+
+// Installs a block; the UI then places a note mark with the returned text, for Claude.
+app.post<{ Params: { id: string }; Body: { name?: unknown; at?: unknown } }>("/api/projects/:id/blocks", async (req) => {
+  const name = typeof req.body?.name === "string" ? req.body.name : "";
+  const at = typeof req.body?.at === "number" && req.body.at >= 0 ? req.body.at : 0;
+  const added = await addBlock(req.params.id, name);
+  const d = await detail(req.params.id);
+  const size = d.project.format ? { width: d.project.format.width, height: d.project.format.height } : null;
+  return { ...added, note: placementNote(added, at, size) };
 });
 
 // A linked project leaves the list and keeps its folder; a project inside the projects folder is deleted.

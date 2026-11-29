@@ -1,0 +1,36 @@
+{
+  "id": "opus-resume-reel",
+  "title": "15-second résumé reel",
+  "description": "A motion designer’s reel: transform handles, particles, color fields and a serif name card.",
+  "kind": "Showreel",
+  "engine": "hyperframes",
+  "width": 1920,
+  "height": 1080,
+  "duration": 15,
+  "scenes": [],
+  "variables": [
+    "name",
+    "role",
+    "line1",
+    "line2",
+    "line3",
+    "skills1",
+    "skills2",
+    "skills3",
+    "skills4",
+    "meta",
+    "red",
+    "blue",
+    "yellow",
+    "cream",
+    "night"
+  ],
+  "preview": "https://cdn.claudeimagine.com/uploads/opus-5-5-video/03-resume-reel.mp4",
+  "source": {
+    "name": "opus-5-5-video-templates",
+    "url": "https://github.com/lumian2015/opus-5-5-video-templates/tree/79bbf5b1940341cd5e29c4c1edfbbd807af639da/templates/03-resume-reel",
+    "license": "MIT",
+    "remadeFrom": "https://x.com/ajith_io/status/2103449416325890146"
+  },
+  "footage": false
+}

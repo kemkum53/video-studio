@@ -6,6 +6,7 @@ import { navigate } from "../App";
 import { clock, date } from "../format";
 import { t, type MessageKey } from "../i18n";
 import { Modal } from "../ui/Modal";
+import { CreateModal } from "./NewProject";
 import { Segmented } from "../ui/Segmented";
 import { SettingsModal } from "../ui/SettingsModal";
 import { ShortcutsModal } from "../ui/ShortcutsModal";
@@ -226,94 +227,6 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: (id: st
         <div className="form-actions">
           <button type="submit" className="btn primary" disabled={busy || !path.trim()}>
             {busy ? (mode === "copy" ? t("import.copying") : t("import.importing")) : t("projects.import")}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-function CreateModal({
-  onClose,
-  onDone,
-  onSample,
-}: {
-  onClose: () => void;
-  onDone: (id: string) => void;
-  onSample: () => void;
-}) {
-  const [name, setName] = useState("");
-  const [engine, setEngine] = useState<NewEngine>("remotion");
-  const [format, setFormat] = useState<NewFormat>("portrait");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const submit = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await api.createProject({
-        name: name.trim(),
-        engine,
-        format,
-      });
-      onDone(res.project.id);
-    } catch (e) {
-      if (e instanceof ApiError) setError(e.code === "invalid" ? t("create.error.invalid") : e.message);
-      else setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal title={t("create.title")} dirty={name.trim() !== ""} onClose={onClose}>
-      <form
-        className="form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (name.trim()) void submit();
-        }}
-      >
-        <label className="field">
-          <span>{t("create.name")}</span>
-          <input autoFocus required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        <div className="field">
-          <span>{t("create.engine")}</span>
-          <Segmented<NewEngine>
-            label={t("create.engine")}
-            value={engine}
-            disabled={busy}
-            onChange={setEngine}
-            options={[
-              { value: "remotion", label: "Remotion" },
-              { value: "hyperframes", label: "HyperFrames" },
-            ]}
-          />
-        </div>
-        <div className="field">
-          <span>{t("create.format")}</span>
-          <Segmented<NewFormat>
-            label={t("create.format")}
-            value={format}
-            disabled={busy}
-            onChange={setFormat}
-            options={[
-              { value: "portrait", label: t("create.portrait") },
-              { value: "landscape", label: t("create.landscape") },
-              { value: "square", label: t("create.square") },
-            ]}
-          />
-        </div>
-        {error && <div className="error-box">{error}</div>}
-        <div className="form-actions">
-          <button type="button" className="btn ghost" disabled={busy} onClick={onSample}>
-            {t("projects.sample")}
-          </button>
-          <div className="spacer" />
-          <button type="submit" className="btn primary" disabled={busy || !name.trim()}>
-            {busy ? t("create.creating") : t("create.submit")}
           </button>
         </div>
       </form>

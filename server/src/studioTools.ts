@@ -8,6 +8,7 @@ import { PRESETS } from "./exporter.js";
 import { frame, probe } from "./media.js";
 import { findRender, requireEntry } from "./projects.js";
 import { enqueue, enqueueExport, exportResult, subscribeJobs, waitForJob } from "./render.js";
+import { addBlock, findBlocks, posterJpeg } from "./catalog.js";
 
 export type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 export interface ToolResult {
@@ -150,4 +151,68 @@ export async function exportTool(projectId: string, args: Args<"export">, progre
   }
   const why = done.status === "canceled" ? "The export was canceled." : `Export failed: ${done.error ?? "unknown error"}`;
   return text(`${why}\n${done.log.slice(-10).join("\n")}`, true);
+}
+
+// ---------- blocks (HyperFrames catalog) ----------
+
+export const BLOCK_DESCRIPTIONS = {
+  findBlocks:
+    "Search the HyperFrames catalog of ready-made scenes (blocks: logo outros, lower thirds, charts, transitions, " +
+    "UI mockups, backgrounds) and effects (components: caption styles, text animations, wipes). Returns matches with " +
+    "their size and length, and preview images of the first few. HyperFrames projects only.",
+  addBlock:
+    "Install a block or component from the catalog into the project (compositions/). Returns the files and the " +
+    "element to include in the main composition; place it, fit it to the video's size and colours, then render.",
+};
+
+export const BLOCK_SHAPES = {
+  findBlocks: {
+    query: z.string().optional().describe("words to match, e.g. \"logo outro\" or \"lower third\""),
+    tag: z.string().optional().describe("e.g. outro, lower-third, transition, background, captions, data, social"),
+    type: z.enum(["block", "component"]).optional(),
+    vertical: z.boolean().optional().describe("only items made for portrait videos"),
+  },
+  addBlock: {
+    name: z.string().describe("catalog name from find_blocks"),
+  },
+};
+
+const MAX_BLOCK_IMAGES = 4;
+
+export async function findBlocksTool(args: { query?: string; tag?: string; type?: "block" | "component"; vertical?: boolean }): Promise<ToolResult> {
+  const found = await findBlocks({ ...args, limit: 20 });
+  if (!found.length) return text("Nothing in the catalog matches. Try fewer or other words, or no tag.");
+  const content: Content[] = [
+    {
+      type: "text",
+      text: found
+        .map((b) => {
+          const size = b.width && b.height ? ` ${b.width}x${b.height}` : "";
+          const len = b.duration ? ` ${b.duration} s` : "";
+          return `${b.name} (${b.type}${size}${len}): ${b.title}. ${b.description}${b.tags.length ? ` [${b.tags.join(", ")}]` : ""}`;
+        })
+        .join("\n"),
+    },
+  ];
+  for (const b of found.slice(0, MAX_BLOCK_IMAGES)) {
+    const file = await posterJpeg(b);
+    if (!file) continue;
+    content.push({ type: "text", text: `Preview of ${b.name}:` });
+    content.push({ type: "image", data: (await fs.readFile(file)).toString("base64"), mimeType: "image/jpeg" });
+  }
+  return { content };
+}
+
+export async function addBlockTool(projectId: string, args: { name?: string }): Promise<ToolResult> {
+  const added = await addBlock(projectId, args.name ?? "");
+  const b = added.block;
+  return text(
+    [
+      `Installed ${b.name}: ${added.written.join(", ")}.`,
+      `Include it in the main composition, with data-start and a track: ${added.snippet}`,
+      b.width && b.height ? `It was made for ${b.width}x${b.height}${b.duration ? `, ${b.duration} s` : ""}.` : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  );
 }

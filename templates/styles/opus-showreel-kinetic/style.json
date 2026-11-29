@@ -1,0 +1,31 @@
+{
+  "id": "opus-showreel-kinetic",
+  "title": "Kinetic type showreel",
+  "description": "A variable-font wordmark, easing curves, shape morphs and a 3D point cloud in 15 seconds.",
+  "kind": "Showreel",
+  "engine": "hyperframes",
+  "width": 1920,
+  "height": 1080,
+  "duration": 15,
+  "scenes": [],
+  "variables": [
+    "word",
+    "sub",
+    "hud",
+    "ringText",
+    "meta",
+    "red",
+    "blue",
+    "lime",
+    "cream",
+    "night"
+  ],
+  "preview": "https://cdn.claudeimagine.com/uploads/opus-5-5-video/02-showreel-kinetic.mp4",
+  "source": {
+    "name": "opus-5-5-video-templates",
+    "url": "https://github.com/lumian2015/opus-5-5-video-templates/tree/79bbf5b1940341cd5e29c4c1edfbbd807af639da/templates/02-showreel-kinetic",
+    "license": "MIT",
+    "remadeFrom": "https://x.com/stephanlivera/status/2103315922098470926"
+  },
+  "footage": false
+}

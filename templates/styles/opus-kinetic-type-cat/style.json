@@ -1,0 +1,40 @@
+{
+  "id": "opus-kinetic-type-cat",
+  "title": "Kinetic type with a running cat",
+  "description": "A cut-paper title reel: a cat’s eye, a road run, a boiling starburst, extruded letters and scrolling title rows.",
+  "kind": "Showreel",
+  "engine": "hyperframes",
+  "width": 1920,
+  "height": 1080,
+  "duration": 15,
+  "scenes": [
+    "cat eye opens inside hand-drawn rings, ticks and sparkles, pupil dilates and the camera dives in",
+    "road run: outlined title marquee, cat with ghost trails, black title pops and flies off",
+    "hero word 1 zooms out onto a boiling starburst, claw slashes, lime shape takes over",
+    "word 2 letters drop in with extrusion, the O holds an eye that becomes a cream wipe",
+    "cream dot grid: the cat gets a crown and smears off, word 3 pops in, purple wipe",
+    "fast cuts: word 1, word 2, eye, outlined word 3, flying cat",
+    "tilted rows of the full title scroll both ways, cats run through, dark band wipe",
+    "final: moon, rings, spaced top line, hero word slams in, crown, sparkles, tagline"
+  ],
+  "variables": [
+    "w1",
+    "w2",
+    "w3",
+    "sub",
+    "stk1",
+    "stk2",
+    "lime",
+    "purple",
+    "cream",
+    "ink"
+  ],
+  "preview": "https://cdn.claudeimagine.com/uploads/opus-5-5-video/18-kinetic-type-cat.mp4",
+  "source": {
+    "name": "opus-5-5-video-templates",
+    "url": "https://github.com/lumian2015/opus-5-5-video-templates/tree/79bbf5b1940341cd5e29c4c1edfbbd807af639da/templates/18-kinetic-type-cat",
+    "license": "MIT",
+    "remadeFrom": "https://x.com/higgsfield_ai/status/2103963588012744859"
+  },
+  "footage": false
+}

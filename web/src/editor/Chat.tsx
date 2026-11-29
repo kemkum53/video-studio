@@ -37,6 +37,8 @@ const TOOL_KEY: Record<string, MessageKey> = {
   mcp__studio__edits: "tool.edits",
   mcp__studio__mark_edits_done: "tool.markDone",
   mcp__studio__export: "tool.export",
+  mcp__studio__find_blocks: "tool.findBlocks",
+  mcp__studio__add_block: "tool.addBlock",
 };
 
 const JOB_TOOLS = new Set(["mcp__studio__render", "mcp__studio__export"]);

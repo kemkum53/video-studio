@@ -16,6 +16,7 @@ source and render the next version. Everything runs on your machine.
 - Version history: what each render came from, the marks done in it, its exports
 - Side-by-side compare of two versions, kept in sync
 - Direct edits: change a text clip, ask for new timing from the inspector or drag a clip
+- 38 styles to start a project from, your own templates and projects as styles, and 210 ready-made scenes
 - Upload images, sound and video into the project
 - Cost of every agent turn and the total per project
 - Every agent message can be undone: the project's sources are copied before each turn
@@ -65,6 +66,32 @@ reads a folder where it is, which suits large projects. Linked projects are list
 
 Studio data about a project (marks, chat, caches, source copies) lives in `data/`, never in the
 project folder.
+
+### Styles
+
+A new project can start from a style: a finished video whose look and motion Claude keeps
+while it replaces the demo brand, copy, screens and images with yours. The project gets a
+`STYLE.md` that tells Claude what the style is and what to change. The studio comes with 38:
+
+- 30 templates from [opus-5-5-video-templates](https://github.com/lumian2015/opus-5-5-video-templates) (MIT)
+- 8 HyperFrames examples (Apache-2.0); four of them (Play Mode, Swiss Grid, Vignelli, Warm Grain)
+  are built around your own video: pick one, choose the video in the dialog, and it takes the
+  demo's place
+
+"Add style" takes a folder on this computer or a github.com address, of a repository or a
+folder in it. A folder holding several HyperFrames or Remotion projects adds each one. A
+project of yours becomes a style with "Save as style" in its `⋯` menu. Your styles are kept in
+`data/styles/`.
+
+Bundled styles are downloaded from pinned commits by `node scripts/vendor-styles.mjs`, which
+also makes their posters; their licences are in `templates/styles/_licenses/`.
+
+### Scenes
+
+The Scenes tab of a HyperFrames project lists the 210 ready-made blocks of the HyperFrames
+catalog (logo outros, lower thirds, charts, transitions, backgrounds, UI mockups), with
+previews. "Add at" installs one and puts a note mark at the playhead asking Claude to place
+it; most blocks are made for 1920x1080, so Claude fits them to the video.
 
 A project is deleted from its card menu (right click or the `⋯` button) or from the `⋯` next
 to its name in the editor. A project inside `projects/` is deleted with its folder; a linked
@@ -126,12 +153,14 @@ Desktop starts local servers over stdio):
 | Tool | Does |
 |---|---|
 | `list_projects`, `project_info` | projects; folder, format, renders, marks and the engine guide of one |
-| `create_project`, `create_sample_project`, `import_project` | a new project from a starter, the sample, or an existing folder |
+| `list_styles`, `import_style`, `save_as_style` | looks to start from; a template the user brings; a project kept as a style |
+| `create_project`, `create_sample_project`, `import_project` | a new project, blank or from a style (with the user's video for footage styles), the sample, or an existing folder |
 | `list_files`, `read_file`, `write_file`, `edit_file` | the project's source; writes keep a source copy first |
 | `add_asset` | copies an image, sound, video or font into the project |
 | `render`, `jobs` | renders a version and waits, with progress; the queue |
 | `look` | frames of a render as images |
 | `edits`, `mark_edits_done` | the review marks placed in the studio |
+| `find_blocks`, `add_block` | the HyperFrames scene catalog, with preview images; install one into a project |
 | `export` | platform export, only when asked |
 | `show` | moves an open studio tab to a project, version and moment; opens the browser when no tab is open |
 

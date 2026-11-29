@@ -316,3 +316,39 @@ export interface Loudness {
   lufs: number | null; // null when the render has no sound
   truePeak: number | null;
 }
+
+// ---------- styles and blocks ----------
+// A style is a finished project to start from: bundled with the studio (templates/styles)
+// or added by the user (data/styles), from a folder, a GitHub address or one of their projects.
+
+export interface StyleInfo {
+  id: string;
+  title: string;
+  description: string;
+  kind: string;
+  engine: string; // "hyperframes" | "remotion"
+  width: number | null;
+  height: number | null;
+  duration: number | null;
+  scenes: string[];
+  variables: string[];
+  poster: string | null; // URL
+  preview: string | null; // URL of a preview video, when the source offers one
+  origin: "bundled" | "user";
+  footage: boolean; // built around the user's own video (__VIDEO_SRC__ in the source)
+  source: { name: string; url: string | null; license: string | null };
+}
+
+// A HyperFrames registry item that can be added to a project (`hyperframes add`).
+export interface CatalogBlock {
+  name: string;
+  type: "block" | "component";
+  title: string;
+  description: string;
+  tags: string[];
+  width: number | null;
+  height: number | null;
+  duration: number | null;
+  poster: string | null;
+  video: string | null;
+}

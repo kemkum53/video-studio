@@ -1,0 +1,47 @@
+{
+  "id": "opus-ecg-device-film",
+  "title": "Medical device product film",
+  "description": "A monitor rises out of haze, then seven feature scenes with live screens, a scan line, a shield and a printout feeding out.",
+  "kind": "Product film",
+  "engine": "hyperframes",
+  "width": 1920,
+  "height": 1080,
+  "duration": 40.5,
+  "scenes": [
+    "the device comes out of a white haze under moving light rays; the screen sweeps a live ECG; name and line",
+    "DISPLAY: close on the screen: a point of light, a teal field, the grid, then a trace draws",
+    "WORKFLOW: the screen steps through monitor, patient list, analysis gauge, rhythm strip and a summary while the power button pulses",
+    "ENDURANCE: three-quarter view, a battery fills cell by cell",
+    "MONITORING: a long rhythm strip draws across red paper",
+    "INTELLIGENCE: a scan line sweeps the strip, labels the beats and fills in the measurements",
+    "SECURITY: a 12-lead report on screen and a glowing shield draws itself beside the device",
+    "REPORTING: a printout with three channels feeds out of the side slot in perspective",
+    "end card: the camera pulls back on the three-quarter view; name, line and maker"
+  ],
+  "variables": [
+    "brand",
+    "model",
+    "modelSub",
+    "f1",
+    "f2",
+    "f3",
+    "f4",
+    "f5",
+    "f6",
+    "f7",
+    "endSub",
+    "battery",
+    "tagColor",
+    "ink",
+    "subColor",
+    "trace"
+  ],
+  "preview": "https://cdn.claudeimagine.com/uploads/opus-5-5-video/21-ecg-device-film.mp4",
+  "source": {
+    "name": "opus-5-5-video-templates",
+    "url": "https://github.com/lumian2015/opus-5-5-video-templates/tree/79bbf5b1940341cd5e29c4c1edfbbd807af639da/templates/21-ecg-device-film",
+    "license": "MIT",
+    "remadeFrom": "https://x.com/qwolfai/status/2103056860366393504"
+  },
+  "footage": false
+}

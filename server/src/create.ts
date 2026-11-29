@@ -9,6 +9,8 @@ import { isDir } from "./fsutil.js";
 import { run } from "./proc.js";
 import { freeProjectDir, listEntries, setDisplayName, type RegistryEntry } from "./registry.js";
 import { writeEdits } from "./edits.js";
+import { applyStyle, fillFootage, getStyle } from "./styles.js";
+import { freeFileName, safeFileName } from "./fsutil.js";
 
 
 const SIZES: Record<NewFormat, [number, number]> = {
@@ -148,18 +150,50 @@ export async function createSample(lang: SampleLang): Promise<RegistryEntry> {
   return entry;
 }
 
-export async function createProject(input: { name?: unknown; engine?: unknown; format?: unknown }): Promise<RegistryEntry> {
+// The init preset closest to a style's own size.
+function presetFor(width: number | null, height: number | null): NewFormat {
+  if (!width || !height) return "landscape";
+  return width > height ? "landscape" : width < height ? "portrait" : "square";
+}
+
+export async function createProject(input: {
+  name?: unknown;
+  engine?: unknown;
+  format?: unknown;
+  style?: unknown;
+  video?: unknown; // absolute path of the user's video, for a footage style
+}): Promise<RegistryEntry> {
   const name = typeof input.name === "string" ? input.name.trim() : "";
   if (!name || name.length > 80) throw new CreateError("name must be 1-80 characters", "invalid");
-  const engine = input.engine;
+  const styleId = typeof input.style === "string" && input.style ? input.style : null;
+  const style = styleId ? (await getStyle(styleId)).info : null;
+  const engine = style?.engine ?? input.engine;
   if (engine !== "remotion" && engine !== "hyperframes") throw new CreateError("unknown engine", "invalid");
-  const format = (input.format ?? "portrait") as NewFormat;
-  if (!(format in SIZES)) throw new CreateError("unknown format", "invalid");
+  // With a style, no format keeps the style's own size.
+  const chosen = input.format === undefined || input.format === null || input.format === "" ? null : (input.format as NewFormat);
+  if (chosen && !(chosen in SIZES)) throw new CreateError("unknown format", "invalid");
+  const format = chosen ?? (style ? presetFor(style.width, style.height) : "portrait");
 
   const { id, dir } = await freeProjectDir(name);
   try {
-    if (engine === "remotion") await createRemotion(dir, id, name, format);
-    else await createHyperframes(dir, id, name, format);
+    const target = chosen ? { width: SIZES[chosen][0], height: SIZES[chosen][1] } : null;
+    if (style && engine === "remotion") {
+      await fs.mkdir(dir, { recursive: true });
+      await applyStyle(style.id, dir, target);
+    } else if (engine === "remotion") {
+      await createRemotion(dir, id, name, format);
+    } else {
+      await createHyperframes(dir, id, name, format);
+      if (style) await applyStyle(style.id, dir, target);
+      if (style?.footage && typeof input.video === "string" && input.video) {
+        const fileName = safeFileName(input.video);
+        if (!fileName) throw new CreateError("unusable video file name", "invalid");
+        await fs.mkdir(path.join(dir, "assets"), { recursive: true });
+        const dest = await freeFileName(path.join(dir, "assets"), fileName);
+        await fs.copyFile(input.video, dest);
+        await fillFootage(dir, path.relative(dir, dest));
+      }
+    }
   } catch (err) {
     await fs.rm(dir, { recursive: true, force: true });
     throw err;

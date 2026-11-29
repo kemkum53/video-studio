@@ -1,0 +1,52 @@
+{
+  "id": "opus-product-parody-launch",
+  "title": "Keynote-style launch parody",
+  "description": "A baguette revealed like a flagship phone: feature lines, a size counter, a macro close-up, a battery gag and the price.",
+  "kind": "Ad",
+  "engine": "hyperframes",
+  "width": 1920,
+  "height": 1080,
+  "duration": 20,
+  "scenes": [
+    "'Introducing': the product is revealed by a soft wipe from left to right on a white stage",
+    "the name rises in, holds, and leaves upwards; the product keeps growing slowly",
+    "a feature line in black and gold under the product, a little steam",
+    "a size counter rolls up while a gold ruler draws under the product, with a footnote",
+    "the camera pushes into the product and cuts to a full-screen macro close-up with two lines",
+    "the close-up folds into a battery icon that drains and refills, with a footnote",
+    "the battery is pushed out by a card with a second photo and a two-line joke",
+    "'Designed in … Baked every morning.' then the product returns for the name, price and availability"
+  ],
+  "variables": [
+    "intro",
+    "name",
+    "f1a",
+    "f1b",
+    "sizeFrom",
+    "sizeTo",
+    "sizeUnit",
+    "sizeNote",
+    "c1",
+    "c2",
+    "batt",
+    "battNote",
+    "z1",
+    "z2",
+    "p1",
+    "p2",
+    "price",
+    "avail",
+    "gold",
+    "rule",
+    "ink",
+    "paper"
+  ],
+  "preview": "https://cdn.claudeimagine.com/uploads/opus-5-5-video/20-product-parody-launch.mp4",
+  "source": {
+    "name": "opus-5-5-video-templates",
+    "url": "https://github.com/lumian2015/opus-5-5-video-templates/tree/79bbf5b1940341cd5e29c4c1edfbbd807af639da/templates/20-product-parody-launch",
+    "license": "MIT",
+    "remadeFrom": "https://x.com/raphaelaubryy/status/2104178266990858739"
+  },
+  "footage": false
+}

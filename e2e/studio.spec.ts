@@ -359,6 +359,10 @@ test("Claude connects over MCP, changes a project and shows it in the open tab",
   await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Close" }).click();
 
   expect(textOf(await call("list_projects", {}))).toContain("demo");
+  const portrait = textOf(await call("list_styles", { orientation: "portrait" }));
+  expect(portrait).toContain("opus-vertical-app-update");
+  expect(portrait).not.toContain("hf-swiss-grid");
+  expect(textOf(await call("find_blocks", { query: "logo outro" }))).toContain("logo-outro (block 1920x1080 6 s)");
   expect(textOf(await call("project_info", { project: "demo" }))).toContain("Renders, newest first:");
 
   await call("write_file", { project: "demo", path: "notes/plan.txt", content: "first cut" });
@@ -389,4 +393,111 @@ test("Claude connects over MCP, changes a project and shows it in the open tab",
     data: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
   });
   expect(foreign.status()).toBe(403);
+});
+
+test("a style is added from a folder, picked, and a project made from it", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New project" }).click();
+  const dialog = page.getByRole("dialog", { name: "New project" });
+  await dialog.getByRole("button", { name: "Add style" }).click();
+  const add = page.getByRole("dialog", { name: "Add style" });
+  await add.getByLabel("Folder or GitHub address").fill(path.join(RUN, "outside", "import-me"));
+  await add.getByRole("button", { name: "Add style" }).click();
+  await expect(add).toBeHidden();
+  const card = dialog.getByRole("option", { name: "import-me" });
+  await expect(card).toHaveAttribute("aria-selected", "true");
+  await expect(card).toContainText("Mine");
+  await expect(dialog.getByRole("radio", { name: "Style's size" })).toBeChecked();
+  await dialog.getByLabel("Name").fill("From style");
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(page.locator(".topbar .title")).toHaveText("From style");
+  const made = path.join(RUN, "projects", "from-style");
+  expect(fs.existsSync(path.join(made, "out", "first.mp4"))).toBe(false); // renders do not come along
+  expect(fs.readFileSync(path.join(made, "STYLE.md"), "utf8")).toContain('started from the style "import-me"');
+  expect(JSON.parse(fs.readFileSync(path.join(made, "package.json"), "utf8")).dependencies.remotion).toBe("4.0.0");
+});
+
+test("styles filter by orientation and search", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New project" }).click();
+  const dialog = page.getByRole("dialog", { name: "New project" });
+  await expect(dialog.getByTestId("style-hf-swiss-grid")).toBeVisible();
+  await dialog.locator(".style-bar").getByRole("radio", { name: "Portrait 9:16" }).click();
+  await expect(dialog.getByTestId("style-opus-vertical-app-update")).toBeVisible();
+  await expect(dialog.getByTestId("style-hf-swiss-grid")).toHaveCount(0);
+  await dialog.getByLabel("Search styles").fill("lip gloss");
+  await expect(dialog.locator(".style-card")).toHaveCount(2); // blank and the match
+  await dialog.getByTestId("style-opus-ugc-product-reel").click();
+  await expect(dialog.getByRole("radio", { name: "Style's size · 1080x1920" })).toBeChecked();
+  await expect(dialog.getByText("Engine")).toHaveCount(0);
+});
+
+test("Esc closes only the dialog on top", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New project" }).click();
+  const dialog = page.getByRole("dialog", { name: "New project" });
+  await dialog.getByLabel("Name").fill("kept");
+  await dialog.getByRole("button", { name: "Add style" }).click();
+  await expect(page.getByRole("dialog", { name: "Add style" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Add style" })).toBeHidden();
+  await expect(dialog.getByLabel("Name")).toHaveValue("kept");
+});
+
+test("a project is saved as a style, which can be deleted again", async ({ page }) => {
+  await openDemo(page);
+  await page.getByRole("button", { name: "Project menu" }).click();
+  await page.locator(".ctx").getByRole("button", { name: "Save as style" }).click();
+  const save = page.getByRole("dialog", { name: "Save as style" });
+  await expect(save.getByLabel("Style name")).toHaveValue("demo");
+  await save.getByLabel("Style name").fill("Demo look");
+  await save.getByRole("button", { name: "Save as style" }).click();
+  await expect(page.getByText("Saved as style Demo look")).toBeVisible();
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "New project" }).click();
+  const dialog = page.getByRole("dialog", { name: "New project" });
+  const card = dialog.getByRole("option", { name: "Demo look" });
+  await expect(card.locator("img")).toHaveAttribute("src", /poster\.jpg$/); // a frame of the newest render
+  await expect(card).toContainText("360x640 · 12 s"); // size and length of the demo renders
+  await card.click({ button: "right" });
+  await page.locator(".ctx").getByRole("button", { name: "Delete style" }).click();
+  const del = page.getByRole("dialog", { name: "Delete style" });
+  await expect(del).toContainText("Demo look is deleted from your styles.");
+  await del.getByRole("button", { name: "Delete style" }).click();
+  await expect(card).toHaveCount(0);
+});
+
+test("the scenes tab of a HyperFrames project searches the block catalog", async ({ page }) => {
+  await openDemo(page);
+  await page.getByRole("button", { name: "Scenes" }).click();
+  await page.getByLabel("Search scenes").fill("logo outro");
+  const block = page.getByTestId("block-logo-outro");
+  await expect(block).toBeVisible();
+  await block.click();
+  await expect(page.locator(".blocks-foot")).toContainText("Logo Outro");
+  await expect(page.locator(".blocks-foot button")).toHaveText("Add at 00:00:00:00");
+  await page.getByLabel("Portrait").check();
+  await expect(block).toHaveCount(0);
+});
+
+test("a style built around footage takes the user's video", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New project" }).click();
+  const dialog = page.getByRole("dialog", { name: "New project" });
+  const card = dialog.getByTestId("style-hf-vignelli");
+  await expect(card).toContainText("Your video");
+  await expect(dialog.getByLabel("Your video")).toHaveCount(0);
+  await card.click();
+  // Any short video stands in for the user's own; HyperFrames init needs npx.
+  await dialog.getByLabel("Your video").setInputFiles(path.join(DEMO, "renders", "versions", "v1-12s.mp4"));
+  await dialog.getByLabel("Name").fill("With footage");
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(page.locator(".topbar .title")).toHaveText("With footage", { timeout: 120_000 });
+  const made = path.join(RUN, "projects", "with-footage");
+  const html = fs.readFileSync(path.join(made, "index.html"), "utf8");
+  expect(html).not.toContain("__VIDEO_");
+  expect(html).toContain('src="assets/v1-12s.mp4"');
+  expect(html).toContain('data-duration="12"');
+  expect(fs.readFileSync(path.join(made, "STYLE.md"), "utf8")).toContain("built around the user's own video");
 });

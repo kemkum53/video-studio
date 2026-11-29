@@ -19,6 +19,8 @@ import type {
   ExportPresetId,
   Loudness,
   VersionInfo,
+  StyleInfo,
+  CatalogBlock,
 } from "../../shared/contract";
 import { getLang } from "./i18n";
 
@@ -66,12 +68,25 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ path, mode }),
     }),
-  createProject: (input: { name: string; engine: NewEngine; format: NewFormat }) =>
+  createProject: (input: { name: string; engine?: NewEngine; format?: NewFormat; style?: string }) =>
     request<{ created: boolean; project: ProjectSummary }>("/api/projects", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(input),
     }),
+  styles: () => request<StyleInfo[]>("/api/styles"),
+  importStyles: (input: { path?: string; url?: string }) => request<{ styles: StyleInfo[] }>("/api/styles", json("POST", input)),
+  deleteStyle: (id: string) => request<{ ok: true }>(`/api/styles/${encodeURIComponent(id)}`, json("DELETE")),
+  saveAsStyle: (projectId: string, title: string) =>
+    request<{ style: StyleInfo }>(`/api/projects/${encodeURIComponent(projectId)}/style`, json("POST", { title })),
+  catalog: () => request<CatalogBlock[]>("/api/catalog"),
+  useFootage: (projectId: string, path: string) =>
+    request<{ files: number; duration: number }>(`/api/projects/${encodeURIComponent(projectId)}/footage`, json("POST", { path })),
+  addBlock: (projectId: string, name: string, at: number) =>
+    request<{ block: CatalogBlock; written: string[]; snippet: string; note: string }>(
+      `/api/projects/${encodeURIComponent(projectId)}/blocks`,
+      json("POST", { name, at }),
+    ),
   deleteProject: (id: string) =>
     request<{ ok: true; removed: "unlinked" | "deleted" }>(`/api/projects/${encodeURIComponent(id)}`, json("DELETE")),
   edits: (id: string) => request<EditList>(`/api/projects/${id}/edits`),

@@ -88,6 +88,7 @@ Object.assign(env, {
   CLAUDE_CONFIG_DIR: path.join(run, "claude"),
   LOG_LEVEL: "warn",
   STUDIO_NO_BROWSER: "1", // "show" with no tab open must not start a browser on this machine
+  STUDIO_STYLE_POSTERS: "0", // posters of added styles need the HyperFrames CLI and a browser
 });
 
 const win = process.platform === "win32";

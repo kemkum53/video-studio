@@ -1,0 +1,34 @@
+{
+  "id": "opus-ugc-product-reel",
+  "title": "UGC-style lip gloss reel",
+  "description": "Unboxing, the wand, a swatch, the gloss on the lips and a café table, cut like a handheld phone video.",
+  "kind": "Ad",
+  "engine": "hyperframes",
+  "width": 1080,
+  "height": 1920,
+  "duration": 10,
+  "scenes": [
+    "unboxing: hands open the box, the camera lifts with it",
+    "a tighter, tilted look at the product in the box",
+    "the cap comes off and the applicator rises",
+    "a swatch and a liner line on the back of the hand",
+    "the product on the lips, then a tighter close-up with a slow pout",
+    "the product on a café table",
+    "still life with the rest of the range"
+  ],
+  "variables": [
+    "cap1",
+    "cap2",
+    "cap3",
+    "endTag",
+    "grain"
+  ],
+  "preview": "https://cdn.claudeimagine.com/uploads/opus-5-5-video/25-ugc-product-reel.mp4",
+  "source": {
+    "name": "opus-5-5-video-templates",
+    "url": "https://github.com/lumian2015/opus-5-5-video-templates/tree/79bbf5b1940341cd5e29c4c1edfbbd807af639da/templates/25-ugc-product-reel",
+    "license": "MIT",
+    "remadeFrom": "https://x.com/aiwithmaha/status/2102952087823044888"
+  },
+  "footage": false
+}

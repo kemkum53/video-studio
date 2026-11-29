@@ -1,0 +1,41 @@
+{
+  "id": "opus-i-make-things-move",
+  "title": "Animation principles reel",
+  "description": "A bouncing ball with onion skin, then bounce, stretch, spin and snap spelled out in motion.",
+  "kind": "Explainer",
+  "engine": "hyperframes",
+  "width": 1920,
+  "height": 1080,
+  "duration": 15,
+  "scenes": [
+    "bouncing ball with onion skin + notes",
+    "kinetic headline drop",
+    "bounce / stretch / spin / snap words",
+    "easing graph + spacing",
+    "follow-through",
+    "anticipation loader",
+    "final lockup"
+  ],
+  "variables": [
+    "headline1",
+    "headline2",
+    "bounceWord",
+    "stretchWord",
+    "spinWord",
+    "snapWord",
+    "role",
+    "name",
+    "note",
+    "accent",
+    "alert",
+    "ink"
+  ],
+  "preview": "https://cdn.claudeimagine.com/uploads/opus-5-5-video/07-i-make-things-move.mp4",
+  "source": {
+    "name": "opus-5-5-video-templates",
+    "url": "https://github.com/lumian2015/opus-5-5-video-templates/tree/79bbf5b1940341cd5e29c4c1edfbbd807af639da/templates/07-i-make-things-move",
+    "license": "MIT",
+    "remadeFrom": "https://x.com/himanshutwtxs/status/2103495232637882858"
+  },
+  "footage": false
+}

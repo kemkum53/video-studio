@@ -1,0 +1,50 @@
+{
+  "id": "opus-publish-everywhere",
+  "title": "Create once, publish everywhere",
+  "description": "Channel icons orbit a video card, a composer posts it, and ten phones fill one by one as a counter reaches 10/10.",
+  "kind": "Product demo",
+  "engine": "hyperframes",
+  "width": 1920,
+  "height": 1080,
+  "duration": 15,
+  "scenes": [
+    "green line, headline letters rise through it",
+    "headline swings away, channel icons orbit a video card",
+    "card zooms into a composer: typed caption, channel chips, click with ripples",
+    "ten phones fill one by one while a counter climbs to 10/10",
+    "channel words cut on alternating backgrounds, then the payoff line",
+    "chat request, typing dots, week calendar, scheduled confirmation",
+    "white burst into the logo lockup, tagline and domain"
+  ],
+  "variables": [
+    "brand",
+    "domain",
+    "head1a",
+    "head1b",
+    "head2a",
+    "head2b",
+    "draft1",
+    "draft2",
+    "button",
+    "channels",
+    "finale",
+    "ask",
+    "done",
+    "slotDay",
+    "slotTime",
+    "tagA",
+    "tagB",
+    "accent",
+    "night",
+    "paper",
+    "ink"
+  ],
+  "preview": "https://cdn.claudeimagine.com/uploads/opus-5-5-video/14-publish-everywhere.mp4",
+  "source": {
+    "name": "opus-5-5-video-templates",
+    "url": "https://github.com/lumian2015/opus-5-5-video-templates/tree/79bbf5b1940341cd5e29c4c1edfbbd807af639da/templates/14-publish-everywhere",
+    "license": "MIT",
+    "remadeFrom": "https://x.com/jackfriks/status/2103881791002357918"
+  },
+  "footage": false
+}

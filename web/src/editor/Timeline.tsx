@@ -700,6 +700,8 @@ function Filmstrip({
     for (let i = 0; i * step < duration; i++) out.push(Math.round(i * step * 100) / 100);
     return { step, times: out };
   }, [thumbW, pxPerSec, duration]);
+  // A project with no render yet has nothing to show here.
+  if (!renderId) return null;
   return (
     <>
       {thumbs.times.map((t) => (
