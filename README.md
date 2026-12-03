@@ -14,6 +14,7 @@
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" />
   <img src="https://img.shields.io/badge/node-%E2%89%A522.12-3c873a" alt="Node 22.12 or newer" />
   <img src="https://img.shields.io/badge/MCP-server-7aa2ff" alt="MCP server" />
+  <a href="https://m8ven.ai/mcp/kemkum53-video-studio-s3xpuz?s=readme"><img src="https://m8ven.ai/badge/mcp/kemkum53-video-studio-s3xpuz?v=236fe566df25399a474a56b800fa2f5a" alt="M8ven Score" /></a>
 </p>
 
 <p align="center">
